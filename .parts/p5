@@ -1,0 +1,136 @@
+vs(64, 64); fg.fillStyle = "#ffffff"; fg.fillRect(0, 0, 64, 64); for (let y = 0; y < 64; y += 8) { fg.fillStyle = "rgba(0,0,0,0.18)"; fg.fillRect(0, y, 64, 3); } speckle(fg, 64, 64, 300, ["#000", "#fff"], 0.05, 0.15, 1, 2);
+  const [cc, cg] = cvs(128, 128); cg.fillStyle = "#5d7f2e"; cg.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 90; i++) { cg.strokeStyle = pick(["#8aa64a", "#4b6a24", "#a9b85a", "#6f8f34"]); cg.lineWidth = rr(1, 3); cg.beginPath(); const x = rr(0, 128); cg.moveTo(x, 128); cg.quadraticCurveTo(x + rr(-10, 10), 60, x + rr(-30, 30), rr(0, 40)); cg.stroke(); }
+  const fpos = [], fuv = [], fcol = [], CANE = [];
+  for (let i = 0; i < 4000 && fpos.length < 700 * 18; i++) {
+    const x = rr(-2000, 2100), z = rr(-2000, 1600); if (townF(x, z) < 1.0) continue;
+    const w = rr(35, 90), d = rr(30, 80), ry = rr(0, Math.PI); let okk = true;
+    for (let a = -0.5; a <= 0.5 && okk; a += 0.25) for (let b = -0.5; b <= 0.5 && okk; b += 0.25) { const [wx, wz] = toWorld({ x, z, ry }, a * w, b * d); if (OCC.has(ok4(wx, wz))) okk = false; else { near(wx, wz, 8); if (Q.e < 3) okk = false; } }
+    if (!okk) continue;
+    if (rnd() < 0.3) { CANE.push({ x, y: 1.6, z, ry, sx: w * 0.9, sy: 3.2, sz: d * 0.9 }); addColl(x, z, ry, w * 0.45, d * 0.45); }
+    _c.set(pick(["#8fa646", "#7e9b3c", "#d9c13a", "#a58257", "#9cae52", "#b89a62"]));
+    const cs = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
+    cs.forEach(([a, b]) => { const [wx, wz] = toWorld({ x, z, ry }, a * w / 2, b * d / 2); fpos.push(wx, 0.012, wz); fuv.push(a * w / 8, b * d / 8); fcol.push(_c.r, _c.g, _c.b); });
+    for (let a = -w / 2; a <= w / 2; a += 4) for (let b = -d / 2; b <= d / 2; b += 4) { const [wx, wz] = toWorld({ x, z, ry }, a, b); OCC.add(ok4(wx, wz)); }
+  }
+  if (fpos.length) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(fpos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(fuv, 2)); g.setAttribute("color", new THREE.Float32BufferAttribute(fcol, 3)); const n = []; for (let i = 0; i < fpos.length / 3; i++) n.push(0, 1, 0); g.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3)); g.computeBoundingSphere(); addMesh(g, new THREE.MeshStandardMaterial({ map: tex(fc, true), vertexColors: true, roughness: 1 })); }
+  const caneTex = tex(cc, true); caneTex.repeat.set(10, 1);
+  instanced(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map: caneTex, roughness: 1, color: "#ffffff" }), CANE, { cast: true, chunk: 1200 });
+
+  // ---------- landmarks ----------
+  function board(lines, w, h, bg, fg, border) {
+    const W = 512, H = Math.round(512 * h / w), [c, g] = cvs(W, H);
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    if (border) { g.strokeStyle = border; g.lineWidth = Math.max(4, H * 0.04); g.strokeRect(g.lineWidth, g.lineWidth, W - g.lineWidth * 2, H - g.lineWidth * 2); }
+    g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
+    const n = lines.length; lines.forEach((ln, i) => { const [t, sz, dev, al] = ln; g.font = (dev ? "bold " : "600 ") + Math.round(sz * H) + "px " + (dev ? DEV : "Geist, Arial, sans-serif"); g.textAlign = al || "center"; g.fillText(t, al === "left" ? W * 0.08 : W / 2, H * (i + 0.5) / n, W * 0.9); });
+    const t = tex(c), m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, emissive: "#ffffff", emissiveMap: t, emissiveIntensity: 0.15, side: THREE.DoubleSide });
+    return new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+  }
+  const LABELS = [];
+  function label(text, sub, color) {
+    const [c, g] = cvs(512, 128); g.font = "600 44px Geist, Arial, sans-serif"; const tw = Math.min(480, Math.max(g.measureText(text).width, 200) + 60);
+    g.fillStyle = "rgba(30,18,8,0.72)"; g.beginPath(); g.roundRect ? g.roundRect(256 - tw / 2, 8, tw, 112, 56) : g.rect(256 - tw / 2, 8, tw, 112); g.fill();
+    g.fillStyle = color; g.beginPath(); g.arc(256 - tw / 2 + 34, 64, 11, 0, TAU); g.fill();
+    g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, 268, sub ? 50 : 64, tw - 70);
+    if (sub) { g.font = "400 26px Geist, Arial, sans-serif"; g.fillStyle = "rgba(255,255,255,0.75)"; g.fillText(sub, 268, 92, tw - 70); }
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), depthTest: false, depthWrite: false, fog: false, sizeAttenuation: false, transparent: true }));
+    sp.scale.set(0.2, 0.05, 1); sp.renderOrder = 10; LABELS.push(sp); return sp;
+  }
+  const [bmc, bmg] = cvs(4, 128); const bgr = bmg.createLinearGradient(0, 0, 0, 128); bgr.addColorStop(0, "rgba(255,255,255,0)"); bgr.addColorStop(0.7, "rgba(255,255,255,0.35)"); bgr.addColorStop(1, "rgba(255,255,255,0.9)"); bmg.fillStyle = bgr; bmg.fillRect(0, 0, 4, 128);
+  const BEAM_TEX = tex(bmc);
+  function beacon(color, h, r) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 16, 1, true), new THREE.MeshBasicMaterial({ map: BEAM_TEX, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide })); m.position.y = h / 2; return m; }
+  function lathe(profile, c, seg) { const g = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), seg || 16); return { g, c }; }
+  function shikhara(base, h, ribs) { const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24, r = base * (1 - Math.pow(t, 1.6)) * (i % 2 ? 0.93 : 1) + 0.15; pts.push([r, t * h]); } return pts; }
+  const FLAGS = [];
+  function flag(grp, x, y, z, col) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, -1.4, 0, 2.6, -0.7, 0], 3)); g.computeVertexNormals(); const f = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide, emissive: col, emissiveIntensity: 0.25 })); f.position.set(x, y, z); grp.add(f); FLAGS.push(f); }
+  const KIND_COL = { station: "#ffd23a", busstand: "#3aa0ff", jain_temple: "#ff8a1a", temple: "#ff6a3a", mosque: "#3ad07a", college: "#b98aff", market: "#7ee06a", hospital: "#ff5a6a", fuel: "#2ad0a0" };
+  const LMGROUP = [];
+  LMS.forEach((l) => {
+    const grp = new THREE.Group(); grp.position.set(l.x, 0, l.z); grp.rotation.y = l.ry; const P = [];
+    const col = (lx, lz, hx, hz) => { const [wx, wz] = toWorld(l, lx, lz); addColl(wx, wz, l.ry, hx, hz); };
+    let beamH = 70, labY = 26;
+    if (l.kind === "station") {
+      P.push(B(30, 6.5, 9, "#e9b04c", 0, 3.25, 0), B(31, 0.6, 10, "#8a2b2b", 0, 6.8, 0), B(8, 2.2, 9.2, "#e9b04c", 0, 8.2, 0), B(8.6, 0.5, 9.8, "#8a2b2b", 0, 9.5, 0));
+      for (let i = -3; i <= 3; i++) P.push(B(2, 3.2, 0.2, "#5b2a1e", i * 4, 1.6, 4.55), B(2.2, 0.3, 0.25, "#8a2b2b", i * 4, 3.5, 4.6));
+      P.push(B(90, 1.0, 8, "#c9c0ae", 0, 0.5, -11), B(90, 0.2, 0.4, "#f2d040", 0, 1.05, -14.8));
+      for (let i = -40; i <= 40; i += 8) P.push(CY(0.15, 0.15, 4.5, "#4a5a6a", i, 3.2, -9), CY(0.15, 0.15, 4.5, "#4a5a6a", i, 3.2, -13));
+      P.push(B(84, 0.25, 7, "#7a8a94", 0, 5.6, -11, { rx: 0.06 }));
+      col(0, 0, 15, 4.5); col(0, -11, 45, 4);
+      const b1 = board([["बड़ौत", 0.42, true], ["BARAUT", 0.34]], 7, 2.6, "#f6d42a", "#111", "#111"); b1.position.set(-10, 8.4, 4.7); grp.add(b1);
+      [-36, 36].forEach((x) => { const b2 = board([["बड़ौत", 0.42, true], ["BARAUT", 0.34]], 4.2, 1.6, "#f6d42a", "#111", "#111"); b2.position.set(x, 3.4, -11); b2.rotation.y = Math.PI / 2; grp.add(b2); P.push(B(0.12, 2.6, 0.12, "#333", x, 1.3, -10.2), B(0.12, 2.6, 0.12, "#333", x, 1.3, -11.8)); });
+      beamH = 80; labY = 24;
+    } else if (l.kind === "busstand") {
+      P.push(B(36, 0.4, 12, "#cfd8dc", 0, 0.2, -1));
+      for (let i = -16; i <= 16; i += 8) P.push(CY(0.25, 0.25, 5, "#d8d8d8", i, 2.7, 4), CY(0.25, 0.25, 5, "#d8d8d8", i, 2.7, -6));
+      P.push(B(38, 0.4, 13, "#2f6fb5", 0, 5.4, -1, { rx: -0.05 }), B(38, 0.6, 0.3, "#f4f4f4", 0, 5.0, 5.4), B(14, 3.2, 5, "#f1e3c2", -10, 1.6, -9), B(10, 0.5, 2, "#8a8a8a", 6, 0.6, 1));
+      col(0, -1, 18, 6);
+      const b = board([["दिल्ली बस स्टैंड", 0.38, true], ["DELHI BUS STAND · BARAUT", 0.26]], 12, 2.4, "#1d4f9c", "#fff", "#fff"); b.position.set(0, 6.9, 5.6); grp.add(b);
+      beamH = 70; labY = 20;
+    } else if (l.kind === "jain_temple") {
+      P.push(B(22, 1.4, 26, "#efe9de", 0, 0.7, 0), B(16, 0.5, 4, "#e5ddd0", 0, 0.25, 14));
+      for (let i = -2; i <= 2; i++) P.push(B(16 - Math.abs(i) * 0, 0.35, 1, "#e9e2d6", 0, 0.18 + (2 - Math.abs(i)) * 0.0, 13 + i * 0.0));
+      P.push(B(13, 6.5, 12, "#f6f2ea", 0, 4.65, 4), B(14, 0.8, 13, "#e9dfcf", 0, 8.3, 4));
+      for (let i = -3; i <= 3; i++) P.push(CY(0.35, 0.4, 6.5, "#fbf8f2", i * 2, 4.65, 10.3, null, 8));
+      P.push(Object.assign(lathe([[0, 0], [4.2, 0], [4.2, 1], [3.6, 1.6], [0, 3.2]], "#f3eee4", 12), { x: 0, y: 8.7, z: 4 }));
+      P.push(B(10, 6, 10, "#f6f2ea", 0, 4.4, -5), Object.assign(lathe(shikhara(5.6, 26), "#f8f4ec", 12), { x: 0, y: 7.4, z: -5 }));
+      [[-4, 2], [4, 2]].forEach(([x, z]) => P.push(Object.assign(lathe(shikhara(1.8, 7), "#f4efe5", 10), { x, y: 8.7, z: z + 4 })));
+      P.push(Object.assign(lathe([[0, 0], [1.2, 0.2], [1.3, 0.6], [1.2, 1.0], [0, 1.2]], "#e8dcc6", 16), { x: 0, y: 33.4, z: -5 }), SP(0.55, "#e0a82a", 0, 35.2, -5), CY(0.08, 0.08, 8, "#c48a28", 0.4, 38, -5));
+      flag(grp, 0.4, 41.8, -5, "#ff7a00");
+      col(0, 0, 11, 13);
+      const b = board([["श्री 1008 अजितनाथ दिगम्बर जैन मंदिर", 0.36, true], ["SHREE 1008 AJIT NATH DIGAMBER JAIN TEMPLE", 0.2]], 12, 2, "#8c1d18", "#ffd98a", "#e0b050"); b.position.set(0, 9.4, 10.9); grp.add(b);
+      beamH = 150; labY = 48;
+    } else if (l.kind === "temple") {
+      P.push(B(12, 1, 12, "#e9d7b8", 0, 0.5, 0), B(8, 4.5, 8, "#f0a050", 0, 3.25, 0), Object.assign(lathe(shikhara(4.2, 13), "#e8752a", 10), { x: 0, y: 5.5, z: 0 }), SP(0.5, "#e0a82a", 0, 19, 0), CY(0.06, 0.06, 5, "#8a6a2a", 0, 21, 0));
+      flag(grp, 0, 23.4, 0, "#ff5a00"); col(0, 0, 6, 6); beamH = 60; labY = 28;
+    } else if (l.kind === "mosque") {
+      P.push(B(18, 0.8, 14, "#e8e4d8", 0, 0.4, 0), B(14, 6, 9, "#f4f1e8", 0, 3.8, -2), B(14.4, 0.5, 9.4, "#2e7d4f", 0, 6.9, -2));
+      for (let i = -2; i <= 2; i++) P.push(B(1.8, 3.6, 0.2, "#2e7d4f", i * 2.6, 2.6, 2.55));
+      P.push(SP(3, "#f4f1e8", 0, 7.2, -2, { sy: 1.2 }), SP(1.6, "#f4f1e8", -4.6, 7.0, -2, { sy: 1.2 }), SP(1.6, "#f4f1e8", 4.6, 7.0, -2, { sy: 1.2 }), CY(0.05, 0.05, 2, "#c9a22a", 0, 11.5, -2));
+      [-8, 8].forEach((x) => P.push(CY(0.6, 0.75, 14, "#f4f1e8", x, 7.8, 4, null, 8), CY(0.85, 0.85, 0.4, "#2e7d4f", x, 10, 4, null, 8), SP(0.75, "#2e7d4f", x, 15.2, 4, { sy: 1.4 })));
+      col(0, -1, 9, 7); beamH = 55; labY = 24;
+    } else if (l.kind === "college") {
+      [-6, 6].forEach((x) => P.push(B(1.6, 8, 1.6, "#c8643c", x, 4, 12), B(2, 0.6, 2, "#f1e3c2", x, 8.3, 12)));
+      P.push({ g: new THREE.TorusGeometry(6, 0.55, 8, 20, Math.PI), c: "#c8643c", x: 0, y: 8, z: 12 }, B(13, 1, 1.2, "#f1e3c2", 0, 8.4, 12));
+      P.push(B(34, 10.8, 10, "#b5523b", 0, 5.4, -8), B(35, 0.6, 11, "#f1e3c2", 0, 11.1, -8), B(8, 13, 11, "#c8643c", 0, 6.5, -8));
+      for (let f = 0; f < 3; f++) for (let i = -15; i <= 15; i += 3) if (Math.abs(i) > 4) P.push(B(1.4, 1.8, 0.1, "#2d3438", i, 2 + f * 3.4, -2.95));
+      col(-6, 12, 0.8, 0.8); col(6, 12, 0.8, 0.8); col(0, -8, 17, 5);
+      const b = board([["जनता वैदिक कॉलेज", 0.4, true], ["JANTA VEDIC COLLEGE · BARAUT", 0.24]], 10.5, 2, "#fff7e0", "#7a2010", "#7a2010"); b.position.set(0, 10.2, 12.7); grp.add(b);
+      beamH = 65; labY = 26;
+    } else if (l.kind === "market") {
+      const prod = ["#d6372b", "#6a2a6a", "#5aa03a", "#a8743a", "#f0a020", "#e8e0a0"];
+      for (let s = -1; s <= 1; s++) {
+        const sx = s * 11; P.push(B(9, 0.15, 7, "#8a9096", sx, 4.2, 0, { rx: 0.08 }));
+        [[-4, -3], [4, -3], [-4, 3], [4, 3]].forEach(([a, b]) => P.push(CY(0.1, 0.1, 4.2, "#555", sx + a, 2.1, b)));
+        for (let k = 0; k < 6; k++) { const cx = sx + rr(-3.5, 3.5), cz = rr(-2.5, 2.5); P.push(B(1.2, 0.5, 0.8, "#8a5a2a", cx, 0.25, cz), B(1.1, 0.3, 0.7, pick(prod), cx, 0.6, cz)); }
+      }
+      for (let k = 0; k < 4; k++) { const cx = rr(-16, 16), cz = rr(5, 9); P.push(B(2.2, 0.15, 1.2, "#6a4a2a", cx, 0.9, cz), B(2, 0.3, 1, pick(prod), cx, 1.1, cz), CY(0.4, 0.4, 0.1, "#333", cx - 0.6, 0.4, cz + 0.6, { rx: Math.PI / 2 }), CY(0.4, 0.4, 0.1, "#333", cx - 0.6, 0.4, cz - 0.6, { rx: Math.PI / 2 })); }
+      col(0, 0, 16, 4);
+      const b = board([["सब्ज़ी मंडी · घट्टा बाज़ार", 0.4, true], ["SABZI MANDI · GHATTA BAZAR", 0.26]], 10, 2, "#2e6b2a", "#fff", "#fff"); b.position.set(0, 6.2, 3.6); grp.add(b); P.push(B(0.15, 6, 0.15, "#444", -4.8, 3, 3.5), B(0.15, 6, 0.15, "#444", 4.8, 3, 3.5));
+      beamH = 50; labY = 18;
+    } else if (l.kind === "hospital") {
+      P.push(B(22, 11, 14, "#f4f6f6", 0, 5.5, -1), B(22.4, 1.2, 14.4, "#2a7fbf", 0, 7.4, -1), B(22.4, 1.2, 14.4, "#2a7fbf", 0, 4.0, -1), B(8, 0.3, 4, "#d0d6d8", 0, 3.4, 7.5));
+      P.push(B(3, 1, 0.3, "#e02a2a", 8, 12.4, 6), B(1, 3, 0.3, "#e02a2a", 8, 12.4, 6));
+      col(0, -1, 11, 7);
+      const b = board([["सन्मति हॉस्पिटल", 0.42, true], ["SANMATI HOSPITAL", 0.3]], 9, 1.8, "#ffffff", "#c81e1e", "#c81e1e"); b.position.set(-3, 9.6, 6.1); grp.add(b);
+      beamH = 50; labY = 22;
+    } else if (l.kind === "fuel") {
+      P.push(B(22, 0.3, 14, "#9aa0a4", 0, 0.15, 0), B(18, 1, 10, "#0a8a3a", 0, 6, 0), B(18.4, 0.3, 10.4, "#ffd200", 0, 5.4, 0));
+      [[-5, 0], [5, 0]].forEach(([x, z]) => P.push(CY(0.3, 0.3, 5.4, "#e8e8e8", x, 2.7, z), B(1, 1.8, 0.7, "#f2f2f2", x - 2, 0.9, z), B(1, 0.5, 0.72, "#0a8a3a", x - 2, 1.6, z), B(1, 1.8, 0.7, "#f2f2f2", x + 2, 0.9, z), B(1, 0.5, 0.72, "#0a8a3a", x + 2, 1.6, z)));
+      P.push(B(8, 3.5, 5, "#f2f2f2", 0, 1.75, -9), CY(0.2, 0.2, 9, "#888", 10, 4.5, 6), B(2.6, 2.6, 0.4, "#0a8a3a", 10, 9.5, 6), SP(0.9, "#ffd200", 10, 9.5, 6.25, { sz: 0.2 }));
+      col(0, -9, 4, 2.5); col(-5, 0, 3, 0.6); col(5, 0, 3, 0.6);
+      const b = board([["भारत पेट्रोलियम", 0.4, true], ["BHARAT PETROLEUM", 0.3]], 9, 1.2, "#0a8a3a", "#ffd200"); b.position.set(0, 6, 5.06); grp.add(b);
+      beamH = 50; labY = 18;
+    }
+    if (P.length) { const m = new THREE.Mesh(mergeParts(P), VMAT); m.castShadow = true; m.receiveShadow = true; grp.add(m); }
+    const bc = KIND_COL[l.kind] || "#ffffff";
+    grp.add(beacon(bc, beamH, l.kind === "jain_temple" ? 1.4 : 0.9));
+    const sp = label(l.name.replace(" (approx.)", "").replace(/ \(.*\)/, ""), null, bc); sp.position.set(0, labY, 0); grp.add(sp); l.label = sp;
+    scene.add(grp); LMGROUP.push(grp);
+  });
+
+  // highway signs on NH-709B
+  function hwSign(rd, frac, lines) {
+    if (!rd) return; const s = rd.len * frac; let k = 1; while (k < rd.cum.length - 1 && rd.cum[k] < s) k++;
+    const a = rd.p[k - 1], b = rd.p[k], sl = rd.cum[k] - rd.cum[k - 1] || 1, t = (s - rd.cum[k - 1]) / sl, dx = (b[0] - a[0]) / sl, dz = (b[1] - a[1]) / sl;
+    cons
