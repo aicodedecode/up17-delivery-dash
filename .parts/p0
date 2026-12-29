@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>UP-17 Delivery Dash — Baraut</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap"
+    />
+    <link rel="stylesheet" href="hark.css" />
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #2a1e14; touch-action: none; overscroll-behavior: none; }
+      #x-canvas { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
+      .x-hud { position: fixed; inset: 0; pointer-events: none; font: var(--type-label); color: #fff; -webkit-user-select: none; user-select: none; }
+      .x-panel { position: absolute; background: rgba(24,16,9,0.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,230,200,0.22); border-radius: var(--r-m); padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,0.25); }
+      .x-job { left: 14px; top: 14px; min-width: 200px; max-width: 46vw; }
+      .x-job__k { display: block; font: var(--type-caption); font-weight: 600; letter-spacing: 0.1em; color: #ffd27a; }
+      .x-job b { display: block; font: var(--type-heading); font-weight: 600; line-height: 1.15; margin: 2px 0 4px; }
+      .x-job__row { display: flex; gap: 12px; align-items: baseline; font: var(--type-caption); opacity: 0.92; }
+      .x-timer { font-family: "Geist Mono", monospace; font-size: 18px; font-weight: 600; color: #fff; }
+      .x-timer.x-low { color: #ff7b6b; }
+      .x-mini { right: 14px; top: 14px; padding: 8px; text-align: center; }
+      #x-minimap { display: block; width: 150px; height: 150px; border-radius: 50%; }
+      .x-score { margin-top: 6px; font: var(--type-caption); letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.9; }
+      .x-score b { font-family: "Geist Mono", monospace; font-size: 16px; margin-left: 6px; color: #ffd27a; }
+      .x-tools { position: absolute; right: 14px; top: 222px; display: flex; flex-direction: column; gap: 8px; pointer-events: auto; }
+      .x-btn { pointer-events: auto; font: var(--type-caption); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #fff; background: rgba(28,18,10,0.55); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,230,200,0.25); border-radius: var(--r-pill); min-height: 44px; min-width: 44px; padding: 0 16px; cursor: pointer; }
+      .x-btn:active { background: rgba(255,255,255,0.25); }
+      .x-combo { position: absolute; left: 50%; top: 16px; transform: translateX(-50%) scale(0.8); font: var(--type-title); font-weight: 600; letter-spacing: 0.02em; color: #1b1208; background: linear-gradient(90deg, #ffb238, #ff7a1a); padding: 6px 16px; border-radius: var(--r-pill); opacity: 0; transition: opacity 0.2s, transform 0.2s var(--ease-out); white-space: nowrap; box-shadow: 0 6px 24px rgba(255,120,20,0.4); }
+      .x-combo.x-on { opacity: 1; transform: translateX(-50%) scale(1); }
+      .x-toast { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); font: var(--type-display); font-size: 44px; font-weight: 600; color: #fff; opacity: 0; transition: opacity 0.25s; text-shadow: 0 3px 22px rgba(0,0,0,0.55); text-align: center; white-space: nowrap; }
+      .x-toast small { display: block; font: var(--type-label); font-size: 16px; margin-top: 6px; }
+      .x-toast.x-on { opacity: 1; }
+      .x-dash { left: 14px; bottom: 14px; padding: 8px 10px 10px; text-align: center; }
+      #x-dial { display: block; width: 150px; height: 150px; }
+      .x-bar { height: 6px; border-radius: var(--r-pill); background: rgba(255,255,255,0.18); overflow: hidden; margin-top: 6px; }
+      .x-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6fd38a, #ffd24a, #ff5a3a); }
+      .x-bar.x-boost i { background: linear-gradient(90deg, #4fc3ff, #a06bff); }
+      .x-barlab { display: flex; justify-content: space-between; font: var(--type-caption); font-size: 11px; opacity: 0.75; margin-top: 3px; letter-spacing: 0.06em; }
+      .x-touch { display: none; }
+      body.x-touchdev .x-touch { display: block; }
+      .x-pad { position: absolute; bottom: 18px; display: flex; gap: 10px; align-items: flex-end; pointer-events: auto; }
+      .x-pad.x-left { left: 14px; }
+      .x-pad.x-right { right: 14px; }
+      .x-key { pointer-events: auto; touch-action: none; width: 70px; height: 70px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.3); background: rgba(28,18,10,0.42); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: #fff; font: var(--type-caption); font-weight: 600; letter-spacing: 0.04em; display: grid; place-items: center; -webkit-user-select: none; user-select: none; }
+      .x-key.x-sm { width: 54px; height: 54px; }
+      .x-key.x-gas { background: rgba(50,150,80,0.5); width: 80px; height: 80px; }
+      .x-key.x-brake { background: rgba(170,60,50,0.5); }
+      .x-key.x-bst { background: rgba(70,110,220,0.5); }
+      .x-key.x-held { background: rgba(255,255,255,0.38); }
+      .x-col { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+      body.x-touchdev .x-dash { left: 50%; transform: translateX(-50%); bottom: 112px; padding: 6px 8px 8px; }
+      body.x-touchdev #x-dial { width: 104px; height: 104px; }
+      .x-start { position: fixed; inset: 0; display: grid; place-items: center; background: linear-gradient(180deg, rgba(40,24,12,0.35) 0%, rgba(30,16,8,0.82) 75%); z-index: 20; overflow-y: auto; }
+      .x-start__box { text-align: center; padding: 24px var(--gutter); max-width: 760px; color: #fff; }
+      .x-start__eyebrow { font: var(--type-caption); letter-spacing: 0.16em; text-transform: uppercase; color: #ffd27a; margin: 0 0 6px; }
+      .x-start__box h1 { font: var(--type-display); font-size: clamp(32px, 7vw, 56px); letter-spacing: -0.02em; margin: 0 0 6px; color: #fff; text-shadow: 0 4px 30px rgba(0,0,0,0.4); }
+      .x-start__sub { font: var(--type-body); color: rgba(255,255,255,0.82); margin: 0 0 18px; }
+      .x-bikes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+      .x-bike { pointer-events: auto; cursor: pointer; text-align: left; color: #fff; background: rgba(28,18,10,0.5); border: 1px solid rgba(255,230,200,0.22); border-radius: var(--r-m); padding: 12px; font: var(--type-caption); min-height: 44px; }
+      .x-bike b { display: block; font: var(--type-label); font-weight: 600; margin-bottom: 2px; }
+      .x-bike span { display: block; opacity: 0.75; margin-bottom: 8px; }
+      .x-bike[aria-pressed="true"] { border-color: #ffb238; background: rgba(255,150,40,0.22); box-shadow: 0 0 0 1px #ffb238 inset; }
+      .x-stat { display: grid; grid-template-columns: 56px 1fr; gap: 6px; align-items: center; margin-top: 3px; font-size: 11px; opacity: 0.85; }
+      .x-stat i { display: block; height: 4px; border-radius: 4px; background: linear-gradient(90deg, #ffb238 var(--v), rgba(255,255,255,0.15) var(--v)); }
+      .x-go { font: var(--type-label); font-weight: 600; text-transform: none; letter-spacing: 0; padding: 0 34px; min-height: 50px; background: linear-gradient(90deg, #ffb238, #ff7a1a); color: #1b1208; border: 0; }
+      .x-help { font: var(--type-caption); color: rgba(255,255,255,0.7); margin: 14px 0 0; }
+      .x-cred { font: var(--type-caption); color: rgba(255,255,255,0.55); margin-top: 12px; }
+      .x-fail { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(120% 90% at 50% 10%, #5a3a20 0%, #1e130a 70%); z-index: 30; color: #fff; text-align: center; padding: 24px; }
+      .x-fail[hidden] { display: none; }
+      .x-fail h1 { font: var(--type-title); margin: 0 0 8px; }
+      .x-fail p { font: var(--type-body); color: rgba(255,255,255,0.8); max-width: 420px; margin: 0 auto; }
+      @media (max-width: 640px) {
+        .x-bikes { grid-template-columns: 1fr; }
+        .x-job { max-width: 52vw; min-width: 0; padding: 8px 10px; }
+        .x-job b { font: var(--type-label); font-weight: 600; }
+        #x-minimap { width: 128px; height: 128px; }
+        .x-tools { top: 160px; }
+        .x-toast { font-size: 30px; }
+        .x-combo { top: auto; bottom: 236px; font: var(--type-heading); font-weight: 600; }
+      }
+    .x-dir { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 8px 16px; border-radius: 999px; background: rgba(24,16,9,0.72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,230,200,0.28); box-shadow: 0 6px 24px rgba(0,0,0,0.3); font: 600 15px "Geist Mono", monospace; color: #fff; }
+    .x-dir[hidden] { display: none; }
+    .x-dir i { display: inline-block; font-style: normal; font-size: 20px; line-height: 1; color: #ffd27a; transition: transform 0.12s linear; }
+    .x-dir.x-drop i { color: #ffb238; }
+    /* phase 1 */
+    .x-pause { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(8,10,14,0.62); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+    .x-pause[hidden] { display: none; }
+    .x-prow { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 14px; }
+    .x-money { font: 600 15px Geist, sans-serif; color: #7ee06a; margin-top: 6px; }
+    .x-wallet { font: 500 14px Geist, sans-serif; opacity: 0.75; margin-top: 10px; }
+    .x-lock { display: block; font: 600 12px Geist, sans-serif; color: #ffb238; margin-top: 8px; }
+    .x-key.x-act { align-self: center; width: auto; min-width: 96px; padding: 0 14px; height: 44px; border-radius: 14px; font: 700 13px Geist, sans-serif; justify-content: center; }
+    .x-key.x-act[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="x-canvas"></canvas>
+    <div class="x-hud" id="x-hud" hidden>
+      <div class="x-panel x-job">
+        <span class="x-job__k" id="x-jobk">PICKUP</span>
+        <b id="x-jobt">—</b>
+        <span class="x-job__row"><span id="x-dist">—</span><span class="x-timer" id="x-timer"></span></span>
+        <div class="x-money" id="x-money">₹0</div>
+      </div>
+      <div class="x-panel x-mini">
+        <canvas id="x-minimap" width="300" height="300"></canvas>
+        <div class="x-score">Score<b id="x-score">0</b></div>
+      </div>
+      <div class="x-tools">
+        <button class="x-btn" id="x-mute" type="button">Mute</button>
+        <button class="x-btn" id="x-restart" type="button">Restart</button>
+        <button class="x-btn" id="x-pausebtn" type="button">Pause</button>
+      </div>
+      <div class="x-combo" id="x-combo">UP-17 COMBO x2</div>
+      <div class="x-dir" id="x-dir" hidden><i id="x-dirArr">▲</i><span id="x-dirDist">—</span></div>
+      <div class="x-toast" id="x-toast"></div>
+      <div class="x-panel x-dash">
+        <canvas id="x-dial" width="300" height="300"></canvas>
+        <div class="x-bar"><i id="x-rpm"></i></div>
+        <div class="x-bar x-boost"><i id="x-boost"></i></div>
+        <div class="x-barlab"><span>RPM / BOOST</span><span id="x-gear">N</span></div>
+      </div>
+      <div class="x-touch">
+        <div class="x-pad x-left">
+          <div class="x-key" data-key="left" aria-label="Left">◀</div>
+          <div class="x-key" data-key="right" aria-label="Right">▶</div>
+        </div>
+        <div class="x-pad x-right">
+          <div class="x-key x-act" id="x-ride" data-key="enter" hidden>RIDE</div>
+          <div class="x-col">
+            <div class="x-key x-sm" data-key="horn">HORN</div>
+            <div class="x-key x-brake" data-key="brake">BRAKE</div>
+          </div>
+          <div class="x-col">
+            <div class="x-key x-sm x-bst" data-key="boost">BOOST</div>
+            <div class="x-key x-gas" data-key="gas">GAS</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="x-start" id="x-start">
+      <div class="x-start__box">
+        <p class="x-start__eyebrow">Baraut · Baghpat · Uttar Pradesh</p>
+        <h1>UP-17 Delivery Dash</h1>
+        <p class="x-start__sub">Pick up from the bazaar, beat the clock to the drop, weave past traffic for combos.</p>
+        <p class="x-wallet" id="x-wallet"></p>
+        <div class="x-bikes" id="x-bikes"></div>
+        <button class="x-btn x-go" id="x-go" type="button">Start riding</button>
+        <p class="x-help" id="x-help">WASD / arrows move · E mount &amp; exit · Space brake &amp; drift · Shift boost · H horn · P pause · R restart</p>
+        <p class="x-cred">Map data © OpenStreetMap contributors (ODbL) · Three.js (MIT)</p>
+      </div>
+    </div>
+    <div class="x-pause" id="x-pause" hidden>
+      <div class="x-start__box">
+        <p class="x-start__eyebrow">Paused</p>
+        <h1>UP-17 Delivery Dash</h1>
+        <p class="x-wallet" id="x-pwallet"></p>
+        <div class="x-prow">
+          <button class="x-btn x-go" id="x-resume" type="button">Resume</button>
+          <button class="x-btn" id="x-prestart" type="button">Restart run</button>
+          <button class="x-btn" id="x-psound" type="button">Sound</button>
+        </div>
+        <p class="x-help">E mount / exit · P or Esc pause · R restart</p>
+      </div>
+    </div>
+    <div class="x-fail" id="x-fail" hidden>
+      <div><h1>3D not supported</h1><p id="x-failmsg"></p></div>
+    </div>
+    <script type="application/json" id="x-map">{"origin":[29.1,77.265],"note":"x=east m, z=south m; road t: tru/sec/ter/unc/res","roads":[{"t":"ter","n":"","p":[[84,-431],[73,-444],[56,-470],[6,-541],[-27,-586],[-50,-613],[-62,-626],[-88,-640],[-117,-652],[-157,-659],[-190,-666]]},{"t":"res","n":"","p":[[856,266],[976,264],[1021,279]]},{"t":"unc","n":"","p":[[801,-148],[800,-126],[816,-125],[821,43],[852,48],[852,179],[856,266],[859,338],[862,448]]},{"t":"unc","n":"","p":[[331,-641],[312,-704],[265,-883],[227,-1030],[210,-1068],[195,-1085],[170,-1113],[165,-1120],[80,-1207],[-1,-1288]]},{"t":"res","n":"","p":[[977,-124],[986,-177],[993,-223],[1008,-321],[1039,-399]]},{"t":"sec","n":"Bijrol Road","p":[[877,-928],[829,-910],[777,-892],[747,-883],[702,-866],[629,-837],[611,-825],[586,-808],[580,-804],[574,-800],[544,-780],[538,-775],[331,-641]]},{"t":"unc","n":"","p":[[-230,21],[-175,-106],[-173,-110],[-153,-151],[-147,-155],[-134,-193],[-124,-246]]},{"t":"unc","n":"","p":[[448,-210],[517,41],[586,333],[672,648],[659,738],[642,861],[625,983],[609,1092],[590,1231],[604,1265],[619,1278],[649,1306],[824,1415],[961,1513]]},{"t":"unc","n":"","p":[[670,-168],[669,90],[675,252],[676,302],[688,514],[755,591],[775,635],[779,776]]},{"t":"ter","n":"Baoli Road","p":[[-176,-217],[-183,-221],[-188,-224],[-213,-235],[-252,-254],[-257,-258],[-262,-261]
