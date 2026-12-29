@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -18,6 +18,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Assemble index.html from parts
+        run: |
+          if [ -f .parts/p9 ]; then
+            cat .parts/p0 .parts/p1 .parts/p2 .parts/p3 .parts/p4 .parts/p5 .parts/p6 .parts/p7 .parts/p8 .parts/p9 > index.html
+            sha256sum index.html
+            rm -rf .parts
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add index.html .parts
+            git commit -m "Assemble index.html: fix night visibility, direction chip, minimap routing" || echo "nothing to commit"
+            git push || echo "push skipped"
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
