@@ -31,7 +31,7 @@ jobs:
             rm -rf .parts
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add index.html
+            git add -A
             git commit -m "Assemble index.html: Phase 2 (police, theft, radio, race, stunts)" || echo "nothing to commit"
             git push || echo "push skipped"
           fi
