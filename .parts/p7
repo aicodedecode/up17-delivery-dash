@@ -1,0 +1,180 @@
+rians around the bazaar
+  const PEDS = [];
+  function pedMesh() {
+    const k = pick(["#e8e2d2", "#d84a3a", "#3a6ab0", "#e8a020", "#7a3a8a", "#2a8a6a", "#f2f2f2"]), skin = pick(["#8a5a3a", "#a86e48", "#6e4630"]);
+    const m = new THREE.Mesh(mergeParts([B(0.4, 0.75, 0.26, k, 0, 1.12, 0), B(0.14, 0.75, 0.14, "#3a3a44", 0.1, 0.38, 0), B(0.14, 0.75, 0.14, "#3a3a44", -0.1, 0.38, 0), SP(0.13, skin, 0, 1.65, 0), B(0.1, 0.6, 0.1, k, 0.26, 1.15, 0), B(0.1, 0.6, 0.1, k, -0.26, 1.15, 0), SP(0.13, "#1a1a1a", 0, 1.72, -0.02, { sy: 0.6 })]), VMAT);
+    m.castShadow = true; scene.add(m); return m;
+  }
+  const BAZAAR = [];
+  { const nr = ROADS.filter((r) => r.n === "Nehru Road").sort((a, b) => b.len - a.len)[0]; if (nr) for (let i = 0; i < nr.p.length; i++) if (townF(nr.p[i][0], nr.p[i][1]) < 0.8) BAZAAR.push(nr.p[i]); const mk = LMS.find((l) => l.kind === "market"); if (mk) BAZAAR.push([mk.x, mk.z]); }
+  for (let i = 0; i < 15 && BAZAAR.length; i++) {
+    const c = BAZAAR[i % BAZAAR.length]; near(c[0], c[1]); const s = Q.s; if (!s) continue;
+    const side = rnd() < 0.5 ? 1 : -1, off = s.hw + rr(0.6, 1.8), t = rnd() * s.len;
+    const p = { mesh: pedMesh(), s, side, off, t, dir: rnd() < 0.5 ? 1 : -1, sp: rr(0.8, 1.4), dodge: 0, dx: 0, dz: 0, ph: rr(0, 6) };
+    PEDS.push(p);
+  }
+
+  // ---------- helpers for moving things ----------
+  function roadAt(r, s, out) {
+    s = clamp(s, 0, r.len); const c = r.cum; let lo = 1, hi = c.length - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (c[m] < s) lo = m + 1; else hi = m; }
+    const a = r.p[lo - 1], b = r.p[lo], sl = c[lo] - c[lo - 1] || 1, t = (s - c[lo - 1]) / sl;
+    out.x = a[0] + (b[0] - a[0]) * t; out.z = a[1] + (b[1] - a[1]) * t; out.dx = (b[0] - a[0]) / sl; out.dz = (b[1] - a[1]) / sl; return out;
+  }
+  const RA = { x: 0, z: 0, dx: 0, dz: 1 };
+  const BD = { d: 0, nx: 0, nz: 0 };
+  function boxDist(b, px, pz) {
+    const dx = px - b.x, dz = pz - b.z, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
+    const cx = clamp(lx, -b.hx, b.hx), cz = clamp(lz, -b.hz, b.hz); let ex = lx - cx, ez = lz - cz; let d = Math.hypot(ex, ez);
+    if (d > 1e-4) { ex /= d; ez /= d; } else { const ox = b.hx - Math.abs(lx), oz = b.hz - Math.abs(lz); if (ox < oz) { ex = Math.sign(lx) || 1; ez = 0; d = -ox; } else { ex = 0; ez = Math.sign(lz) || 1; d = -oz; } }
+    BD.d = d; BD.nx = ex * b.c + ez * b.s; BD.nz = -ex * b.s + ez * b.c; return BD;
+  }
+
+  // ---------- game state ----------
+  const ST = LMS.find((l) => l.kind === "station");
+  const P = { x: 0, z: 0, h: 0, v: 0, u: 0, steer: 0, lean: 0, pitch: 0, y: 0, yv: 0, boost: 1, boosting: false, wheelie: 0, bkCool: 0, rpm: 0, gear: 1, drift: false, shake: 0, hitCool: 0, spin: 0, surface: "road" };
+  const G = { running: false, paused: false, score: 0, combo: 1, comboN: 0, comboT: 0, job: null, jobState: "pickup", time: 0, delivered: 0, delTot: 0, money: 0, best: 0, toastT: 0 };
+  function frontOf(l, extra) { const [x, z] = toWorld(l, 0, l.hd + (extra || 5)); const rp = nearestRoadPoint(x, z, ["tru", "sec", "ter", "res"]); return { x: rp.x, z: rp.z }; }
+  function spawn() {
+    const f = frontOf(ST, 6), rp = nearestRoadPoint(f.x, f.z, ["sec", "ter", "res", "tru"]), s = rp.s;
+    const ahead = s.r.len - (s.r.cum[s.k - 1] + rp.t), dir = ahead > s.r.len / 2 ? 1 : -1;
+    P.x = rp.x; P.z = rp.z; P.h = Math.atan2(s.dx * dir, s.dz * dir); P.v = 0; P.u = 0; P.lean = 0; P.pitch = 0; P.y = 0; P.yv = 0; P.boost = 1; P.wheelie = 0; P.steer = 0;
+    camPos.set(P.x - Math.sin(P.h) * 7, 3.5, P.z - Math.cos(P.h) * 7);
+  }
+  const PICKUPS = [];
+  { const nr = ROADS.filter((r) => r.n === "Nehru Road").sort((a, b) => b.len - a.len)[0]; if (nr) { roadAt(nr, nr.len * 0.45, RA); PICKUPS.push({ name: "Nehru Road Bazaar", x: RA.x, z: RA.z, what: "Mithai box" }); } }
+  { const mk = LMS.find((l) => l.kind === "market"); if (mk) { const f = frontOf(mk, 3); PICKUPS.push({ name: "Sabzi Mandi, Ghatta Bazar", x: f.x, z: f.z, what: "Sabzi crate" }); } }
+  { const gr = ROADS.filter((r) => r.n === "Gandhi Road").sort((a, b) => b.len - a.len)[0]; if (gr) { roadAt(gr, gr.len * 0.5, RA); PICKUPS.push({ name: "Gandhi Road Chowk", x: RA.x, z: RA.z, what: "Medicine parcel" }); } }
+  { const sm = LMS.find((l) => /Sarai/.test(l.name)); if (sm) { const f = frontOf(sm, 3); PICKUPS.push({ name: "Sarai Bazaar", x: f.x, z: f.z, what: "Kurta parcel" }); } }
+  const DROPS = LMS.filter((l) => ["station", "college", "jain_temple", "busstand", "hospital", "temple", "fuel"].includes(l.kind)).map((l) => { const f = frontOf(l, 4); return { name: l.name.replace(/ \(.*\)/, ""), x: f.x, z: f.z, l }; });
+  let lastPick = -1;
+  function newJob() {
+    let i; do { i = Math.floor(Math.random() * PICKUPS.length); } while (PICKUPS.length > 1 && i === lastPick); lastPick = i;
+    G.job = { pick: PICKUPS[i], drop: null }; G.jobState = "pickup"; G.time = 0; setTarget(G.job.pick);
+  }
+  let TARGET = null;
+  function setTarget(t) { TARGET = t; zone.position.set(t.x, 0, t.z); const c = G.jobState === "pickup" ? "#4fd0ff" : "#ffb238"; zoneMat.color.set(c); zoneDisc.material.color.set(c); arrowMat.color.set(c); }
+  function startDrop() {
+    const p = G.job.pick; let d; const far = DROPS.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) > 250);
+    d = pick.call(null, far.length ? far : DROPS); if (!d) d = DROPS[0];
+    d = (far.length ? far : DROPS)[Math.floor(Math.random() * (far.length ? far : DROPS).length)];
+    G.job.drop = d; G.jobState = "drop"; const dist = Math.hypot(d.x - p.x, d.z - p.z); G.time = Math.round(22 + dist / (BK.top * 0.55)); G.timeMax = G.time; setTarget(d);
+    toast("Picked up: " + p.what, "Deliver to " + d.name); sfx("ding");
+  }
+  function finishDrop() {
+    const bonus = Math.round((100 + G.time * 15) * G.combo); G.score += bonus; G.delivered++;
+    const pay = Math.round(140 + G.time * 20); G.money += pay; G.delTot++; if (G.score > G.best) G.best = G.score; saveGame();
+    toast("+" + bonus.toLocaleString("en-IN") + " · ₹" + pay, "Delivered · " + Math.ceil(G.time) + " s left × combo " + G.combo); sfx("cash"); newJob();
+  }
+  function crash(sev) { if (G.comboN > 0 && sev > 6) { G.comboN = 0; G.combo = 1; G.comboT = 0; } P.shake = Math.min(1, sev / 14); sfx("thud", sev); }
+
+  // ---------- input ----------
+  const K = {};
+  const keymap = { KeyW: "gas", ArrowUp: "gas", KeyS: "brake", ArrowDown: "brake", KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", Space: "drift", ShiftLeft: "boost", ShiftRight: "boost", KeyH: "horn", KeyE: "enter" };
+  addEventListener("keydown", (e) => { const k = keymap[e.code]; if (k) { if (k === "horn" && !K.horn) hornPress(); K[k] = true; e.preventDefault(); } if (e.code === "KeyR" && G.running) restart(); if ((e.code === "KeyP" || e.code === "Escape") && G.running) { togglePause(); e.preventDefault(); } if (e.code === "KeyM") toggleMute(); initAudio(); });
+  addEventListener("keyup", (e) => { const k = keymap[e.code]; if (k) K[k] = false; });
+  addEventListener("blur", () => { for (const k in K) K[k] = false; });
+  document.querySelectorAll(".x-key").forEach((el) => {
+    const k = el.dataset.key, ids = new Set();
+    const up = (e) => { ids.delete(e.pointerId); if (!ids.size) { K[k] = false; el.classList.remove("x-held"); } };
+    el.addEventListener("pointerdown", (e) => { e.preventDefault(); initAudio(); ids.add(e.pointerId); if (k === "horn" && !K.horn) hornPress(); K[k] = true; el.classList.add("x-held"); try { el.setPointerCapture(e.pointerId); } catch (_) {} });
+    el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("lostpointercapture", up);
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+  });
+  function hornPress() {
+    TRAFFIC.forEach((t) => { if (Math.hypot(t.x - P.x, t.z - P.z) < 28) { t.swerveT = 1.6; } });
+    PEDS.forEach((p) => { if (Math.hypot(p.mesh.position.x - P.x, p.mesh.position.z - P.z) < 18) p.dodge = 2.2; });
+  }
+
+  // ---------- phase 1: on foot, garage, wallet, save, pause ----------
+  const SAVE_KEY = "up17_save_v1";
+  const MOD = { foot: true, parkX: 0, parkZ: 0, parkH: 0, walk: 0, act: null };
+  const OWNED = new Set(["c100", "s150"]);
+  const PRICE = { r350: 3200 };
+  function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, money: G.money, owned: Array.from(OWNED), best: Math.max(G.best, G.score), del: G.delTot, bike: BK.id })); } catch (_) {} }
+  function loadGame() { try { const d = JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); if (d && d.v === 1) { G.money = d.money | 0; (d.owned || []).forEach((id) => OWNED.add(id)); G.best = d.best | 0; G.delTot = d.del | 0; return d; } } catch (_) {} return null; }
+  function togglePause() {
+    if (!G.running) return;
+    G.paused = !G.paused;
+    const el = $("x-pause"); el.hidden = !G.paused;
+    if (G.paused) $("x-pwallet").textContent = "Wallet ₹" + G.money.toLocaleString("en-IN") + " · delivered " + G.delTot + " · best " + G.best.toLocaleString("en-IN");
+    if (AU.master) AU.master.gain.value = (G.paused || AU.muted) ? 0 : 0.6;
+    if (!G.paused) last = performance.now();
+  }
+  const playerG = new THREE.Group(); scene.add(playerG);
+  const PLAYER = new THREE.Mesh(mergeParts([
+    B(0.36, 0.5, 0.22, "#e07820", 0, 1.12, 0),
+    B(0.09, 0.5, 0.09, "#2c3440", 0.1, 0.4, 0), B(0.09, 0.5, 0.09, "#2c3440", -0.1, 0.4, 0),
+    B(0.09, 0.42, 0.09, "#e07820", 0.24, 1.14, 0.06), B(0.09, 0.42, 0.09, "#e07820", -0.24, 1.14, 0.06),
+    SP(0.12, "#a86e48", 0, 1.56, 0),
+    SP(0.13, "#22303c", 0, 1.66, -0.01, { sx: 1.05, sy: 0.5, sz: 1.05 }),
+    B(0.26, 0.07, 0.26, "#e07820", 0, 1.66, 0.1),
+  ]), VMAT);
+  PLAYER.castShadow = true; playerG.add(PLAYER); playerG.visible = false;
+  const GAR = (() => {
+    const f = frontOf(ST, 9), rp = nearestRoadPoint(f.x, f.z, ["tru", "sec", "ter", "res"]);
+    const ang = rp && rp.s ? Math.atan2(rp.s.dx, rp.s.dz) : 0, rx = Math.cos(ang), rz = -Math.sin(ang);
+    const bx = rp ? rp.x : TOWN.x, bz = rp ? rp.z : TOWN.z;
+    return BIKES.map((b, i) => {
+      const x = bx + rx * (i - 1) * 4.2, z = bz + rz * (i - 1) * 4.2;
+      const post = new THREE.Mesh(mergeParts([CY(0.05, 0.07, 1.15, "#6d7276", 0, 0.58, 0), B(0.34, 0.26, 0.05, b.col, 0, 1.28, 0), B(0.4, 0.03, 0.12, "#2b2b2b", 0, 1.16, 0)]), VMAT);
+      post.position.set(x, 0, z); post.castShadow = true; scene.add(post);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.5, 28), new THREE.MeshBasicMaterial({ color: b.col, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.06, z); scene.add(ring);
+      return { id: b.id, x, z, h: ang };
+    });
+  })();
+  function stepFoot(dt) {
+    const steerIn = (K.right ? 1 : 0) - (K.left ? 1 : 0);
+    P.steer += (steerIn - P.steer) * Math.min(1, dt * 10);
+    const fwd = (K.gas ? 1 : 0) - (K.brake ? 0.45 : 0);
+    P.v += (3.6 * fwd - P.v) * Math.min(1, dt * 8);
+    P.h -= P.steer * dt * 2.8 * Math.sign(P.v || 1);
+    const fx = Math.sin(P.h), fz = Math.cos(P.h);
+    P.x += fx * P.v * dt; P.z += fz * P.v * dt;
+    const ps = collide(P.x, P.z, 0.38); if (ps.hit) { P.x += ps.x; P.z += ps.z; }
+    { const dx = P.x - MOD.parkX, dz = P.z - MOD.parkZ, d = Math.hypot(dx, dz); if (d < 1 && d > 0.01) { P.x += dx / d * (1 - d); P.z += dz / d * (1 - d); } }
+    for (const t of TRAFFIC) { if (!t.box || Math.abs(t.x - P.x) > 8 || Math.abs(t.z - P.z) > 8) continue; const bd = boxDist(t.box, P.x, P.z); if (bd.d < 0.5) { const pen = 0.5 - bd.d; P.x += bd.nx * pen; P.z += bd.nz * pen; if (P.hitCool <= 0) { crash(7); P.hitCool = 0.7; } } }
+    P.x = clamp(P.x, -2150, 2150); P.z = clamp(P.z, -2100, 1600);
+    P.hitCool -= dt; P.y = 0; P.lean = 0; P.pitch = 0; P.wheelie = 0;
+    MOD.walk += Math.abs(P.v) * dt * 2.2;
+  }
+  function mountCurrent() { MOD.foot = false; buildBike(true); playerG.visible = false; P.v = 0; P.lean = 0; P.pitch = 0; P.y = 0; sfx("ding"); }
+  function dismount() { MOD.parkX = P.x; MOD.parkZ = P.z; MOD.parkH = P.h; MOD.foot = true; buildBike(false); const rx = Math.cos(P.h), rz = -Math.sin(P.h); P.x += rx * 1.3; P.z += rz * 1.3; P.v = 0; P.lean = 0; P.pitch = 0; P.y = 0; playerG.visible = true; saveGame(); sfx("bump", 4); }
+  function switchBike(b, atStand) { BK = b; if (atStand) { P.x = atStand.x; P.z = atStand.z; P.h = atStand.h; } MOD.foot = false; buildBike(true); playerG.visible = false; P.v = 0; saveGame(); }
+  function doEnter() {
+    if (!G.running || G.paused) return;
+    if (!MOD.foot) { if (Math.abs(P.v) < 4) dismount(); else toast("Slow down to hop off", "Stop the bike first"); return; }
+    const a = MOD.act; if (!a) return;
+    if (a.type === "bike") { mountCurrent(); return; }
+    const b = BIKES.find((x) => x.id === a.s.id);
+    if (OWNED.has(b.id)) switchBike(b, a.s);
+    else if (G.money >= PRICE[b.id]) { G.money -= PRICE[b.id]; OWNED.add(b.id); saveGame(); switchBike(b, a.s); toast("Bought " + b.name, "−₹" + PRICE[b.id].toLocaleString("en-IN") + " · wallet ₹" + G.money.toLocaleString("en-IN")); sfx("cash"); }
+    else { toast(b.name + " costs ₹" + PRICE[b.id].toLocaleString("en-IN"), "You have ₹" + G.money.toLocaleString("en-IN") + " · deliver more orders"); sfx("fail"); }
+  }
+  function stepInteract() {
+    const el = $("x-ride"); if (!el) return;
+    if (!G.running || G.paused || !MOD.foot) { el.hidden = true; MOD.act = null; return; }
+    let near = null;
+    if (Math.hypot(MOD.parkX - P.x, MOD.parkZ - P.z) < 3.6) near = { type: "bike" };
+    else { let bd = 4.2; for (const s of GAR) { const d = Math.hypot(s.x - P.x, s.z - P.z); if (d < bd) { bd = d; near = { type: "stand", s }; } } }
+    MOD.act = near;
+    if (!near) { el.hidden = true; return; }
+    el.hidden = false;
+    if (near.type === "bike") el.textContent = "RIDE";
+    else { const b = BIKES.find((x) => x.id === near.s.id); el.textContent = OWNED.has(b.id) ? "RIDE " + b.name.split(" ")[0] : (G.money >= PRICE[b.id] ? "BUY ₹" + PRICE[b.id].toLocaleString("en-IN") : "₹" + PRICE[b.id].toLocaleString("en-IN")); }
+  }
+  const GP = {};
+  function pollPad() {
+    let g = null; if (navigator.getGamepads) { const L = navigator.getGamepads(); for (const p of L) if (p && p.connected) { g = p; break; } }
+    if (!g) { for (const k in GP) if (GP[k]) { K[k] = false; GP[k] = false; } GP._a = false; GP._s = false; return; }
+    const btn = (i) => !!(g.buttons[i] && g.buttons[i].pressed);
+    const set = (k, on) => { if (on) { K[k] = true; GP[k] = true; } else if (GP[k]) { K[k] = false; GP[k] = false; } };
+    const ax = g.axes[0] || 0;
+    set("left", ax < -0.35); set("right", ax > 0.35);
+    set("gas", btn(7)); set("brake", btn(6)); set("boost", btn(2)); set("drift", btn(5)); set("horn", btn(1));
+    if (btn(0)) { if (!GP._a) { GP._a = true; K.enter = true; } } else { GP._a = false; if (GP.enter) { K.enter = false; GP.enter = false; } }
+    if (btn(9)) { if (!GP._s) { GP._s = true; togglePause(); } } else GP._s = false;
+  }
+
+  // ---------- bike physics (fixed
