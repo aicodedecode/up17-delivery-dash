@@ -15,7 +15,7 @@
       html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #2a1e14; touch-action: none; overscroll-behavior: none; }
       #x-canvas { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
       .x-hud { position: fixed; inset: 0; pointer-events: none; font: var(--type-label); color: #fff; -webkit-user-select: none; user-select: none; }
-      .x-panel { position: absolute; background: rgba(28,18,10,0.55); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,230,200,0.22); border-radius: var(--r-m); padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,0.25); }
+      .x-panel { position: absolute; background: rgba(24,16,9,0.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,230,200,0.22); border-radius: var(--r-m); padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,0.25); }
       .x-job { left: 14px; top: 14px; min-width: 200px; max-width: 46vw; }
       .x-job__k { display: block; font: var(--type-caption); font-weight: 600; letter-spacing: 0.1em; color: #ffd27a; }
       .x-job b { display: block; font: var(--type-heading); font-weight: 600; line-height: 1.15; margin: 2px 0 4px; }
@@ -77,11 +77,15 @@
         .x-bikes { grid-template-columns: 1fr; }
         .x-job { max-width: 52vw; min-width: 0; padding: 8px 10px; }
         .x-job b { font: var(--type-label); font-weight: 600; }
-        #x-minimap { width: 104px; height: 104px; }
+        #x-minimap { width: 128px; height: 128px; }
         .x-tools { top: 160px; }
         .x-toast { font-size: 30px; }
         .x-combo { top: auto; bottom: 236px; font: var(--type-heading); font-weight: 600; }
       }
+    .x-dir { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 8px 16px; border-radius: 999px; background: rgba(24,16,9,0.72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,230,200,0.28); box-shadow: 0 6px 24px rgba(0,0,0,0.3); font: 600 15px "Geist Mono", monospace; color: #fff; }
+    .x-dir[hidden] { display: none; }
+    .x-dir i { display: inline-block; font-style: normal; font-size: 20px; line-height: 1; color: #ffd27a; transition: transform 0.12s linear; }
+    .x-dir.x-drop i { color: #ffb238; }
     /* phase 1 */
     .x-pause { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(8,10,14,0.62); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
     .x-pause[hidden] { display: none; }
@@ -112,6 +116,7 @@
         <button class="x-btn" id="x-pausebtn" type="button">Pause</button>
       </div>
       <div class="x-combo" id="x-combo">UP-17 COMBO x2</div>
+      <div class="x-dir" id="x-dir" hidden><i id="x-dirArr">▲</i><span id="x-dirDist">—</span></div>
       <div class="x-toast" id="x-toast"></div>
       <div class="x-panel x-dash">
         <canvas id="x-dial" width="300" height="300"></canvas>
@@ -340,7 +345,7 @@
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { sun: { value: SUNDIR }, night: { value: 0 } },
     vertexShader: "varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
-    fragmentShader: "uniform vec3 sun; uniform float night; varying vec3 vP; void main(){ vec3 d = normalize(vP); float h = d.y; vec3 top = mix(vec3(0.28,0.45,0.72), vec3(0.015,0.03,0.08), night); vec3 mid = mix(vec3(0.86,0.68,0.52), vec3(0.05,0.07,0.13), night); vec3 hor = mix(vec3(0.98,0.80,0.58), vec3(0.09,0.12,0.20), night); vec3 c = mix(hor, mid, smoothstep(0.0,0.12,h)); c = mix(c, top, smoothstep(0.10,0.6,h)); if (h < 0.0) c = mix(hor, vec3(0.85,0.70,0.52), smoothstep(0.0,-0.2,h)); c = mix(c, vec3(0.05,0.08,0.14), smoothstep(0.0,-0.2,h) * night); float s = max(dot(d, normalize(sun)), 0.0); c += (vec3(1.0,0.55,0.2) * pow(s, 8.0) * 0.45 + vec3(1.0,0.85,0.6) * pow(s, 400.0) * 3.0) * (1.0 - night); gl_FragColor = vec4(c,1.0); }",
+    fragmentShader: "uniform vec3 sun; uniform float night; varying vec3 vP; void main(){ vec3 d = normalize(vP); float h = d.y; vec3 top = mix(vec3(0.28,0.45,0.72), vec3(0.05,0.08,0.18), night); vec3 mid = mix(vec3(0.86,0.68,0.52), vec3(0.10,0.14,0.25), night); vec3 hor = mix(vec3(0.98,0.80,0.58), vec3(0.17,0.21,0.34), night); vec3 c = mix(hor, mid, smoothstep(0.0,0.12,h)); c = mix(c, top, smoothstep(0.10,0.6,h)); if (h < 0.0) c = mix(hor, vec3(0.85,0.70,0.52), smoothstep(0.0,-0.2,h)); c = mix(c, vec3(0.10,0.14,0.22), smoothstep(0.0,-0.2,h) * night); float s = max(dot(d, normalize(sun)), 0.0); c += (vec3(1.0,0.55,0.2) * pow(s, 8.0) * 0.45 + vec3(1.0,0.85,0.6) * pow(s, 400.0) * 3.0) * (1.0 - night); gl_FragColor = vec4(c,1.0); }",
   }));
   sky.renderOrder = -1; scene.add(sky);
   const hemi = new THREE.HemisphereLight("#ffe2bc", "#7a5a3a", 1.25); scene.add(hemi);
@@ -1351,7 +1356,7 @@
   function stepMarkers(dt, time) {
     if (!TARGET) return;
     zoneWall.scale.y = 1 + Math.sin(time * 3) * 0.12; zoneDisc.rotation.z = time * 0.8;
-    arrow.position.set(P.x + Math.sin(P.h) * 2.5, P.y + 2.3, P.z + Math.cos(P.h) * 2.5);
+    arrow.position.set(P.x, P.y + 2.9 + Math.sin(time * 3) * 0.2, P.z); arrow.scale.setScalar(1.8);
     arrow.rotation.y = Math.atan2(TARGET.x - P.x, TARGET.z - P.z);
   }
   const dial = $("x-dial").getContext("2d"), mini = $("x-minimap").getContext("2d");
@@ -1378,13 +1383,15 @@
     const g = mini, W = 300, zoom = 1.1, s = MM.s;
     g.save(); g.clearRect(0, 0, W, W); g.beginPath(); g.arc(150, 150, 150, 0, TAU); g.clip();
     g.fillStyle = "rgba(40,28,16,0.85)"; g.fillRect(0, 0, W, W);
+    g.fillStyle = "rgba(255,255,255,0.75)"; g.font = "700 13px Geist, sans-serif"; g.textAlign = "center"; g.fillText("N", 150, 16);
     const half = (W / 2) / zoom; g.imageSmoothingEnabled = true;
     g.drawImage(MM.c, (P.x + MM.ext) * s - half, (P.z + MM.ext) * s - half, half * 2, half * 2, 0, 0, W, W);
     const toM = (x, z) => [150 + (x - P.x) * s * zoom, 150 + (z - P.z) * s * zoom];
     LMS.forEach((l) => { const [x, y] = toM(l.x, l.z); if (x < -10 || x > 310 || y < -10 || y > 310) return; g.fillStyle = "#c58bff"; g.beginPath(); g.arc(x, y, 5, 0, TAU); g.fill(); });
     GAR.forEach((s) => { const [x, y] = toM(s.x, s.z); if (x < -10 || x > 310 || y < -10 || y > 310) return; g.fillStyle = OWNED.has(s.id) ? "#7ee06a" : "#ffb238"; g.beginPath(); g.arc(x, y, 4, 0, TAU); g.fill(); });
-    if (TARGET) { let [x, y] = toM(TARGET.x, TARGET.z); const dx = x - 150, dy = y - 150, d = Math.hypot(dx, dy); if (d > 130) { x = 150 + dx / d * 130; y = 150 + dy / d * 130; }
-      g.fillStyle = G.jobState === "pickup" ? "#4fd0ff" : "#ffb238"; g.beginPath(); g.arc(x, y, 9, 0, TAU); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 3; g.stroke(); }
+    if (TARGET) { let [x, y] = toM(TARGET.x, TARGET.z); const dx = x - 150, dy = y - 150, d = Math.hypot(dx, dy); if (d > 116) { x = 150 + dx / d * 116; y = 150 + dy / d * 116; }
+      g.setLineDash([5, 5]); g.strokeStyle = G.jobState === "pickup" ? "rgba(79,208,255,0.75)" : "rgba(255,178,56,0.75)"; g.lineWidth = 2.5; g.beginPath(); g.moveTo(150, 150); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
+      g.fillStyle = G.jobState === "pickup" ? "#4fd0ff" : "#ffb238"; g.beginPath(); g.arc(x, y, 11, 0, TAU); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 3; g.stroke(); }
     g.translate(150, 150); g.rotate(-P.h + Math.PI); g.fillStyle = "#ff4a3a"; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 2; g.stroke();
     g.restore();
   }
@@ -1396,6 +1403,9 @@
     $("x-gear").textContent = P.v < -0.3 ? "R" : P.gear ? "G" + P.gear : "N";
     $("x-score").textContent = G.score.toLocaleString("en-IN");
     $("x-money").textContent = "₹" + G.money.toLocaleString("en-IN");
+    const dirEl = $("x-dir");
+    if (TARGET) { dirEl.hidden = false; dirEl.classList.toggle("x-drop", G.jobState !== "pickup"); const ang = Math.atan2(TARGET.x - P.x, TARGET.z - P.z) - P.h; $("x-dirArr").style.transform = "rotate(" + (-ang).toFixed(3) + "rad)"; $("x-dirDist").textContent = Math.round(Math.hypot(TARGET.x - P.x, TARGET.z - P.z)) + " m · " + (G.jobState === "pickup" ? "PICKUP" : "DROP"); }
+    else dirEl.hidden = true;
     if (TARGET) {
       $("x-jobk").textContent = G.jobState === "pickup" ? "PICKUP" : "DROP-OFF";
       $("x-jobt").textContent = TARGET.name;
@@ -1406,19 +1416,20 @@
 
   // ---------- day-night cycle (8 min) ----------
   const DAY_LEN = 480; let dayT = 0.3;
-  const SKYC = { sunD: new THREE.Color("#ffc27a"), sunS: new THREE.Color("#ff7a3a"), hemiD: new THREE.Color("#ffe2bc"), hemiN: new THREE.Color("#2a3550"), fogD: new THREE.Color("#e8c49a"), fogN: new THREE.Color("#0d1522") };
-  const head = new THREE.SpotLight("#fff2cf", 0, 55, 0.55, 0.45, 1.1);
+  const SKYC = { sunD: new THREE.Color("#ffc27a"), sunS: new THREE.Color("#ff7a3a"), hemiD: new THREE.Color("#ffe2bc"), hemiN: new THREE.Color("#445480"), fogD: new THREE.Color("#e8c49a"), fogN: new THREE.Color("#1b2a44") };
+  const _cN = new THREE.Color(); const head = new THREE.SpotLight("#fff2cf", 0, 75, 0.7, 0.5, 1.0);
   head.position.set(0, 1.05, 1.05); const headT = new THREE.Object3D(); headT.position.set(0, -0.2, 16); bikeRoot.add(head); bikeRoot.add(headT); head.target = headT;
+  const lamp = new THREE.PointLight("#ffd9a0", 0, 30, 1.4); lamp.position.set(0, 1.7, 0); playerG.add(lamp);
   function stepSky() {
     const a = dayT * Math.PI * 2, elev = Math.sin(a);
-    const f = clamp(elev * 1.9 + 0.12, 0, 1), night = 1 - clamp(elev * 2.4 + 0.3, 0, 1);
+    const f = clamp(elev * 1.9 + 0.12, 0, 1), night = (1 - clamp(elev * 2.4 + 0.3, 0, 1)) * 0.85;
     const sd = _v.set(Math.cos(a) * 0.8, Math.max(0.1, elev), 0.45).normalize();
     sun.position.set(P.x + sd.x * 200, sd.y * 200, P.z + sd.z * 200); sun.target.position.set(P.x, 0, P.z);
-    sun.intensity = 0.12 + 2.5 * f; sun.color.copy(SKYC.sunS).lerp(SKYC.sunD, f);
-    hemi.intensity = 0.22 + 1.03 * f; hemi.color.copy(SKYC.hemiN).lerp(SKYC.hemiD, f);
-    if (scene.fog) scene.fog.color.copy(SKYC.fogN).lerp(SKYC.fogD, f);
+    sun.intensity = 0.42 + 2.2 * f; sun.color.copy(SKYC.sunS).lerp(SKYC.sunD, f).lerp(_cN.set("#a8c4ff"), night * 0.7);
+    hemi.intensity = 0.62 + 0.72 * f; hemi.color.copy(SKYC.hemiN).lerp(SKYC.hemiD, f);
+    if (scene.fog) { scene.fog.color.copy(SKYC.fogN).lerp(SKYC.fogD, f); scene.fog.density = 0.0019 - 0.0007 * night; }
     sky.material.uniforms.night.value = night;
-    head.intensity = (MOD.foot ? 0 : 1) * (1 - f) * 2.6;
+    head.intensity = (1 - f) * (MOD.foot ? 0 : 4.2); lamp.intensity = (1 - f) * (MOD.foot ? 2.4 : 0);
   }
 
   // ---------- main loop ----------
@@ -1435,7 +1446,7 @@
     const entEdge = K.enter && !entPrev; entPrev = !!K.enter;
     acc += dt; let n = 0;
     while (acc >= DT && n < 6) {
-      if (G.running && !G.paused) { if (MOD.foot) stepFoot(DT); else stepBike(DT); stepTraffic(DT); stepPeds(DT, time); stepGame(DT); dayT = (dayT + DT / DAY_LEN) % 1; }
+      if (G.running && !G.paused) { if (MOD.foot) stepFoot(DT); else stepBike(DT); stepTraffic(DT); stepPeds(DT, time); stepGame(DT); dayT = (dayT + DT / DAY_LEN * (Math.sin(dayT * Math.PI * 2) < 0 ? 2.1 : 1)) % 1; }
       else if (!G.running) { P.h += DT * 0.15; stepTraffic(DT); stepPeds(DT, time); }
       acc -= DT; n++;
     }
