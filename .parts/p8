@@ -1,0 +1,193 @@
+ 1/60 step) ----------
+  const DT = 1 / 60;
+  function stepBike(dt) {
+    const steerIn = (K.right ? 1 : 0) - (K.left ? 1 : 0);
+    P.steer += (steerIn - P.steer) * Math.min(1, dt * (steerIn ? 7 : 9));
+    const q = near(P.x, P.z, 3); let topF = 1, drag = 0;
+    if (Q.e < 0) P.surface = "road"; else if (Q.e < 2.8) { P.surface = "shoulder"; topF = 0.8; drag = 0.5; } else { P.surface = "field"; topF = 0.55; drag = 1.6; }
+    if (P.surface !== "road" && canalDist(P.x, P.z) < 6.5) { P.surface = "water"; topF = 0.3; drag = 4; }
+    const boostOn = K.boost && P.boost > 0.02 && P.v > 2 && !K.brake;
+    if (boostOn && !P.boosting && P.v < BK.top * 0.75) P.wheelie = 0.75;
+    P.boosting = boostOn; P.boost = clamp(P.boost + (boostOn ? -0.32 : 0.07) * dt, 0, 1);
+    const top = BK.top * topF * (boostOn ? 1.28 : 1), v0 = P.v;
+    P.drift = K.drift && Math.abs(P.steer) > 0.25 && P.v > 7;
+    if (K.gas && P.v >= -0.5) { const a = BK.acc * (boostOn ? 1.7 : 1) * Math.max(0.08, 1 - Math.pow(Math.max(0, P.v) / top, 2)); P.v += a * dt; }
+    if (K.brake) { if (P.v > 0.3) P.v -= BK.brake * dt; else P.v = Math.max(-3.5, P.v - 3 * dt); }
+    if (K.drift) P.v -= (P.drift ? 2.5 : BK.brake * 1.15) * dt * Math.sign(P.v) * (Math.abs(P.v) > 0.2 ? 1 : 0);
+    if (!K.gas && !K.brake) P.v -= Math.sign(P.v) * Math.min(Math.abs(P.v), (BK.coast + drag) * dt);
+    if (P.v > top) P.v -= Math.min(P.v - top, (3 + drag * 3) * dt);
+    P.v -= P.v * Math.abs(P.v) * 0.0006 * dt;
+    // steering: strong at low-mid speed, calmer at high speed
+    const sv = Math.abs(P.v), sf = clamp(sv / 5, 0, 1) * (1 - 0.5 * clamp(sv / BK.top, 0, 1.2));
+    const rate = BK.turn * sf * (P.drift ? 1.5 : 1) * Math.sign(P.v || 1);
+    const dh = -P.steer * rate * dt; P.h += dh;
+    const keep = P.drift ? 0.3 : BK.keep + 0.3 * (1 - clamp(sv / BK.top, 0, 1));
+    P.u += P.v * dh * (1 - keep);
+    P.u *= Math.exp(-(P.drift ? 2.2 : BK.grip) * dt);
+    P.v -= Math.abs(P.u) * 0.35 * dt * Math.sign(P.v);
+    const fx = Math.sin(P.h), fz = Math.cos(P.h), rx = -fz, rz = fx;
+    P.x += (fx * P.v + rx * P.u) * dt; P.z += (fz * P.v + rz * P.u) * dt;
+    // static collisions
+    const ps = collide(P.x, P.z, 0.55);
+    if (ps.hit) {
+      P.x += ps.x; P.z += ps.z; const nl = Math.hypot(ps.x, ps.z) || 1, nx = ps.x / nl, nz = ps.z / nl;
+      let vx = fx * P.v + rx * P.u, vz = fz * P.v + rz * P.u; const vn = vx * nx + vz * nz;
+      if (vn < 0) { vx -= 1.35 * vn * nx; vz -= 1.35 * vn * nz; P.v = (vx * fx + vz * fz) * 0.82; P.u = (vx * rx + vz * rz) * 0.6; if (-vn > 2.5 && P.hitCool <= 0) { crash(-vn); P.hitCool = 0.4; } }
+    }
+    // traffic collisions
+    for (const t of TRAFFIC) {
+      if (Math.abs(t.x - P.x) > 12 || Math.abs(t.z - P.z) > 12) continue;
+      const bd = boxDist(t.box, P.x, P.z);
+      if (bd.d < 0.55) {
+        const pen = 0.55 - bd.d; P.x += bd.nx * pen; P.z += bd.nz * pen;
+        let vx = fx * P.v + rx * P.u - t.vx, vz = fz * P.v + rz * P.u - t.vz; const vn = vx * bd.nx + vz * bd.nz;
+        if (vn < 0) { vx -= 1.5 * vn * bd.nx; vz -= 1.5 * vn * bd.nz; vx += t.vx; vz += t.vz; P.v = (vx * fx + vz * fz) * 0.7; P.u = (vx * rx + vz * rz) * 0.6; t.v *= 0.5; if (P.hitCool <= 0 && -vn > 1.5) { crash(Math.max(7, -vn)); P.hitCool = 0.5; t.armed = false; } }
+      }
+    }
+    for (const p of PEDS) { const m = p.mesh.position; if (Math.abs(m.x - P.x) < 1 && Math.abs(m.z - P.z) < 1 && P.v > 2) { p.dodge = 2.5; P.v *= 0.6; if (P.hitCool <= 0) { crash(8); P.hitCool = 0.6; } } }
+    P.x = clamp(P.x, -2150, 2150); P.z = clamp(P.z, -2100, 1600);
+    P.hitCool -= dt;
+    // speed breakers & suspension
+    P.bkCool -= dt;
+    const L = bkGrid.get(gk(Math.floor(P.x / SG), Math.floor(P.z / SG)));
+    if (L && P.bkCool <= 0) for (const b of L) { const lx = P.x - b.x, lz = P.z - b.z, al = lx * b.dx + lz * b.dz, lat = Math.abs(lx * b.dz - lz * b.dx); if (Math.abs(al) < 0.7 && lat < b.hw + 0.5) { const s = Math.abs(P.v); P.yv += 1.2 + s * 0.16; P.pitch -= 0.05 + s * 0.004; P.v *= s > 12 ? 0.9 : 0.97; P.bkCool = 0.5; if (s > 12) P.shake = Math.max(P.shake, 0.35); sfx("bump", s); } }
+    P.yv += (-140 * P.y - 11 * P.yv) * dt; P.y += P.yv * dt; if (P.y < -0.08) { P.y = -0.08; P.yv = Math.abs(P.yv) * 0.3; }
+    if (P.surface === "field") P.yv += (Math.random() - 0.5) * sv * 0.25;
+    // lean & pitch
+    const leanT = P.steer * BK.lean * clamp(sv / 11, 0, 1) * (P.drift ? 1.15 : 1);
+    P.lean += (leanT - P.lean) * Math.min(1, dt * 6);
+    const acc = (P.v - v0) / dt;
+    P.wheelie = Math.max(0, P.wheelie - dt);
+    const pitchT = clamp(acc * 0.008, -0.07, 0.06) * -1 - (P.wheelie > 0 ? 0.32 * Math.sin(Math.PI * P.wheelie / 0.75) : 0);
+    P.pitch += (pitchT - P.pitch) * Math.min(1, dt * 7);
+    // rpm & gears (5-speed feel)
+    const fr = clamp(Math.abs(P.v) / (BK.top * 1.28), 0, 1), g = Math.min(5, 1 + Math.floor(fr * 5.2));
+    const within = fr * 5.2 - (g - 1); const rpmT = K.gas ? 0.25 + 0.75 * clamp(within, 0, 1) : 0.12 + 0.5 * clamp(within, 0, 1);
+    P.gear = Math.abs(P.v) < 0.5 ? 0 : g; P.rpm += (rpmT - P.rpm) * Math.min(1, dt * 8);
+    P.spin += P.v * dt / BK.wheel;
+    if (P.shake > 0) P.shake = Math.max(0, P.shake - dt * 1.8);
+  }
+
+  // ---------- traffic AI ----------
+  const VT = { x: 0, z: 0, dx: 0, dz: 0 };
+  function placeVehicle(t, nearP) {
+    for (let tries = 0; tries < 40; tries++) {
+      const r = TRAFFIC_ROADS[Math.floor(Math.random() * TRAFFIC_ROADS.length)], s = Math.random() * r.len; roadAt(r, s, VT);
+      const dp = Math.hypot(VT.x - P.x, VT.z - P.z);
+      if (nearP ? dp < 90 || dp > 380 : townF(VT.x, VT.z) > 1.1 && Math.random() < 0.7) continue;
+      if (t.type === "tractor" && r.t === "res") continue;
+      if (t.type === "bus" && (r.t === "res")) continue;
+      t.road = r; t.s = s; t.dir = r.t === "tru" ? 1 : Math.random() < 0.5 ? 1 : -1; t.v = t.base * 0.7; t.swerve = 0; t.armed = false; t.hd = null; return;
+    }
+  }
+  function nextRoad(t) {
+    const r = t.road, endIdx = t.dir > 0 ? r.p.length - 1 : 0, e = r.p[endIdx], list = (NODES.get(nk(e[0], e[1])) || []).filter(([ri, k]) => ri !== r.i && ROADS[ri].t !== "unc" && ROADS[ri].len > 25);
+    const opts = [];
+    list.forEach(([ri, k]) => { const R = ROADS[ri]; if (t.type === "bus" && R.t === "res") return; if (k < R.p.length - 1) opts.push([R, R.cum[k], 1]); if (k > 0 && R.t !== "tru") opts.push([R, R.cum[k], -1]); });
+    if (opts.length) { const o = opts[Math.floor(Math.random() * opts.length)]; t.road = o[0]; t.s = o[1]; t.dir = o[2]; }
+    else if (r.t === "tru") placeVehicle(t, true); else t.dir = -t.dir;
+  }
+  function stepTraffic(dt) {
+    for (const t of TRAFFIC) {
+      if (!t.road || Math.hypot(t.x - P.x, t.z - P.z) > 650) { placeVehicle(t, G.running); }
+      let want = t.base * (t.road.t === "res" ? 0.75 : t.road.t === "tru" ? 1.35 : 1);
+      const fx = Math.sin(t.hd || 0), fz = Math.cos(t.hd || 0);
+      const look = t.len / 2 + 4 + t.v * 1.1;
+      for (const o of TRAFFIC) { if (o === t) continue; const dx = o.x - t.x, dz = o.z - t.z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue; const f = dx * fx + dz * fz, l = Math.abs(dx * fz - dz * fx); if (f > 0 && f < look + o.len / 2 && l < 2) want = Math.min(want, Math.max(0, (f - t.len / 2 - o.len / 2 - 2) * 0.8)); }
+      { const dx = P.x - t.x, dz = P.z - t.z, f = dx * fx + dz * fz, l = Math.abs(dx * fz - dz * fx); if (f > 0 && f < look && l < 1.6) want = Math.min(want, Math.max(0, (f - t.len / 2 - 1.5) * 0.7)); }
+      t.v += clamp(want - t.v, -9 * dt, 2.5 * dt);
+      t.s += t.v * t.dir * dt;
+      if (t.s > t.road.len || t.s < 0) { const over = t.dir > 0 ? t.s - t.road.len : -t.s; nextRoad(t); t.s += over * t.dir; t.s = clamp(t.s, 0, t.road.len); }
+      roadAt(t.road, t.s, VT);
+      const dx = VT.dx * t.dir, dz = VT.dz * t.dir, hw = t.road.hw;
+      if (t.swerveT > 0) t.swerveT -= dt;
+      t.swerve += ((t.swerveT > 0 ? 1.3 : 0) - t.swerve) * Math.min(1, dt * 3);
+      const laneT = t.road.t === "tru" ? hw * 0.42 : Math.max(t.wid / 2 + 0.3, hw * 0.48), off = Math.min(hw - t.wid / 2 + 0.6, laneT + t.swerve);
+      t.lane += ((t.lane || laneT) - t.lane) * 0; t.lane = t.lane ? t.lane + (off - t.lane) * Math.min(1, dt * 2) : off;
+      const nx = VT.x + dz * t.lane, nz = VT.z - dx * t.lane;
+      const th = Math.atan2(dx, dz); if (t.hd === null) t.hd = th; let d = th - t.hd; d = Math.atan2(Math.sin(d), Math.cos(d)); t.hd += d * Math.min(1, dt * 5);
+      t.vx = (nx - t.x) / dt; t.vz = (nz - t.z) / dt; if (Math.abs(t.vx) > 40 || Math.abs(t.vz) > 40) { t.vx = 0; t.vz = 0; }
+      t.x = nx; t.z = nz;
+      t.box = t.box || {}; t.box.x = t.x; t.box.z = t.z; t.box.c = Math.cos(t.hd); t.box.s = Math.sin(t.hd); t.box.hx = t.wid / 2; t.box.hz = t.len / 2;
+      // near-miss
+      const pd = boxDist(t.box, P.x, P.z).d;
+      if (pd > 0.6 && pd < 2.5 && Math.abs(P.v) > 8.33 && P.hitCool <= 0) t.armed = true;
+      else if (t.armed && pd > 4) { t.armed = false; nearMiss(); }
+    }
+  }
+  function nearMiss() {
+    if (!G.running) return;
+    G.comboN++; G.combo = clamp(1 + G.comboN, 1, 5); G.comboT = 9; P.boost = Math.min(1, P.boost + 0.15);
+    G.score += 25 * G.combo; sfx("whoosh");
+    const el = $("x-combo"); if (G.combo >= 2) { el.textContent = "UP-17 COMBO x" + G.combo; el.classList.remove("x-on"); void el.offsetWidth; el.classList.add("x-on"); }
+  }
+  function stepPeds(dt, time) {
+    for (const p of PEDS) {
+      const s = p.s; p.t += p.dir * p.sp * dt * (p.dodge > 0 ? 0.2 : 1);
+      if (p.t < 0 || p.t > s.len) { p.dir = -p.dir; p.t = clamp(p.t, 0, s.len); }
+      p.dodge = Math.max(0, p.dodge - dt);
+      const bx = P.x - p.mesh.position.x, bz = P.z - p.mesh.position.z, bd = Math.hypot(bx, bz);
+      if (bd < 7 && Math.abs(P.v) > 6) p.dodge = Math.max(p.dodge, 1);
+      const offT = p.off + (p.dodge > 0 ? 2.2 : 0); p.cur = p.cur === undefined ? offT : p.cur + (offT - p.cur) * Math.min(1, dt * 4);
+      const x = s.ax + s.dx * p.t + s.dz * p.side * p.cur, z = s.az + s.dz * p.t - s.dx * p.side * p.cur;
+      p.mesh.position.set(x, Math.abs(Math.sin(time * 6 + p.ph)) * 0.06, z);
+      p.mesh.rotation.y = p.dodge > 0 ? Math.atan2(-bx, -bz) * 0 + Math.atan2(s.dz * p.side, -s.dx * p.side) : Math.atan2(s.dx * p.dir, s.dz * p.dir);
+    }
+  }
+  function stepGame(dt) {
+    if (!G.running) return;
+    if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) { G.comboN = 0; G.combo = 1; $("x-combo").classList.remove("x-on"); } }
+    if (G.combo < 2) $("x-combo").classList.remove("x-on");
+    if (G.jobState === "drop") { G.time -= dt; if (G.time <= 0) { toast("Too late!", "Order cancelled · new pickup"); sfx("fail"); G.comboN = 0; G.combo = 1; newJob(); } }
+    if (TARGET && Math.hypot(TARGET.x - P.x, TARGET.z - P.z) < 7.5) { if (G.jobState === "pickup") startDrop(); else finishDrop(); }
+    if (G.toastT > 0) { G.toastT -= dt; if (G.toastT <= 0) $("x-toast").classList.remove("x-on"); }
+  }
+  function toast(a, b) { const el = $("x-toast"); el.textContent = a; const sm = document.createElement("small"); sm.textContent = b || ""; el.appendChild(sm); el.classList.add("x-on"); G.toastT = 2.6; }
+
+  
+  // ---------- audio (procedural Web Audio) ----------
+  const AU = { ctx: null, muted: false };
+  function noiseBuf(ctx, sec) { const b = ctx.createBuffer(1, ctx.sampleRate * sec, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
+  function initAudio() {
+    if (AU.ctx) { if (AU.ctx.state === "suspended") AU.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const ctx = new AC(); AU.ctx = ctx;
+    AU.master = ctx.createGain(); AU.master.gain.value = AU.muted ? 0 : 0.6; AU.master.connect(ctx.destination);
+    // engine: pulsed sawtooth through lowpass = single-cylinder thump
+    AU.eng = ctx.createOscillator(); AU.eng.type = "sawtooth"; AU.eng.frequency.value = 30;
+    AU.sub = ctx.createOscillator(); AU.sub.type = "square"; AU.sub.frequency.value = 15;
+    AU.lp = ctx.createBiquadFilter(); AU.lp.type = "lowpass"; AU.lp.frequency.value = 380; AU.lp.Q.value = 6;
+    AU.puls = ctx.createGain(); AU.puls.gain.value = 0.5;
+    AU.lfo = ctx.createOscillator(); AU.lfo.type = "square"; AU.lfo.frequency.value = 8;
+    AU.lfoG = ctx.createGain(); AU.lfoG.gain.value = 0.45; AU.lfo.connect(AU.lfoG); AU.lfoG.connect(AU.puls.gain);
+    AU.engG = ctx.createGain(); AU.engG.gain.value = 0.0;
+    const subG = ctx.createGain(); subG.gain.value = 0.5;
+    AU.eng.connect(AU.lp); AU.sub.connect(subG); subG.connect(AU.lp); AU.lp.connect(AU.puls); AU.puls.connect(AU.engG); AU.engG.connect(AU.master);
+    AU.eng.start(); AU.sub.start(); AU.lfo.start();
+    // wind + skid from looping noise
+    const nb = noiseBuf(ctx, 2);
+    AU.wind = ctx.createBufferSource(); AU.wind.buffer = nb; AU.wind.loop = true;
+    AU.windF = ctx.createBiquadFilter(); AU.windF.type = "bandpass"; AU.windF.frequency.value = 600; AU.windF.Q.value = 0.6;
+    AU.windG = ctx.createGain(); AU.windG.gain.value = 0; AU.wind.connect(AU.windF); AU.windF.connect(AU.windG); AU.windG.connect(AU.master); AU.wind.start();
+    AU.skid = ctx.createBufferSource(); AU.skid.buffer = nb; AU.skid.loop = true;
+    AU.skidF = ctx.createBiquadFilter(); AU.skidF.type = "bandpass"; AU.skidF.frequency.value = 2400; AU.skidF.Q.value = 4;
+    AU.skidG = ctx.createGain(); AU.skidG.gain.value = 0; AU.skid.connect(AU.skidF); AU.skidF.connect(AU.skidG); AU.skidG.connect(AU.master); AU.skid.start();
+    // dual-tone horn
+    AU.h1 = ctx.createOscillator(); AU.h1.type = "square"; AU.h1.frequency.value = 415;
+    AU.h2 = ctx.createOscillator(); AU.h2.type = "square"; AU.h2.frequency.value = 523;
+    const hf = ctx.createBiquadFilter(); hf.type = "lowpass"; hf.frequency.value = 2200;
+    AU.hornG = ctx.createGain(); AU.hornG.gain.value = 0; AU.h1.connect(hf); AU.h2.connect(hf); hf.connect(AU.hornG); AU.hornG.connect(AU.master); AU.h1.start(); AU.h2.start();
+  }
+  function tone(f0, f1, dur, type, vol) {
+    const c = AU.ctx; if (!c) return; const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.type = type || "sine"; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(vol || 0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g); g.connect(AU.master); o.start(t); o.stop(t + dur + 0.05);
+  }
+  function sfx(name, amt) {
+    if (!AU.ctx) return;
+    if (name === "ding") { tone(880, 880, 0.18, "triangle", 0.3); setTimeout(() => tone(1320, 1320, 0.3, "triangle", 0.3), 120); }
+    else if (name === "cash") { tone(660, 990, 0.12, "square", 0.15); setTimeout(() => tone(990, 1480, 0.25, "triangle", 0.3), 110); }
+    else if (name === "fail") tone(300, 90, 0.6, "sawtooth", 0.2);
+    else if (name === "thud") tone(120, 40, 0.25, "sine", clamp((amt || 6) / 14, 0.15, 0.6));
+    else if (name === "bump") tone(90, 50, 0.12, "sine", clamp((amt || 6) / 25, 0.08, 0.4));
+    else if (name === "whoosh") { const c = AU.ctx, s = c.create
