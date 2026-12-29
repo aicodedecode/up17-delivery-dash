@@ -841,6 +841,7 @@
   let wheelF, wheelR, forkG;
   function buildBike(withRider) {
     while (bodyG.children.length) bodyG.remove(bodyG.children[0]);
+    if (MOD.vtype) { buildVeh(MOD.vtype); return; }
     const R = BK.wheel, wb = BK.id === "r350" ? 0.78 : 0.68;
     pitchG.position.set(0, 0, -wb); bodyG.position.set(0, 0, wb);
     const body = new THREE.Mesh(mergeParts(bikeParts(BK).concat(withRider === false ? [] : riderParts(BK))), VMAT); body.castShadow = true; bodyG.add(body);
@@ -974,12 +975,12 @@
     const pay = Math.round(140 + G.time * 20); G.money += pay; G.delTot++; if (G.score > G.best) G.best = G.score; saveGame();
     toast("+" + bonus.toLocaleString("en-IN") + " · ₹" + pay, "Delivered · " + Math.ceil(G.time) + " s left × combo " + G.combo); sfx("cash"); newJob();
   }
-  function crash(sev) { if (G.comboN > 0 && sev > 6) { G.comboN = 0; G.combo = 1; G.comboT = 0; } P.shake = Math.min(1, sev / 14); sfx("thud", sev); }
+  function crash(sev) { if (G.comboN > 0 && sev > 6) { G.comboN = 0; G.combo = 1; G.comboT = 0; } P.shake = Math.min(1, sev / 14); sfx("thud", sev); damage(sev * (MOD.vtype ? 1.6 : 2.2)); if (sev > 7) addWanted(1); }
 
   // ---------- input ----------
   const K = {};
-  const keymap = { KeyW: "gas", ArrowUp: "gas", KeyS: "brake", ArrowDown: "brake", KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", Space: "drift", ShiftLeft: "boost", ShiftRight: "boost", KeyH: "horn", KeyE: "enter" };
-  addEventListener("keydown", (e) => { const k = keymap[e.code]; if (k) { if (k === "horn" && !K.horn) hornPress(); K[k] = true; e.preventDefault(); } if (e.code === "KeyR" && G.running) restart(); if ((e.code === "KeyP" || e.code === "Escape") && G.running) { togglePause(); e.preventDefault(); } if (e.code === "KeyM") toggleMute(); initAudio(); });
+  const keymap = { KeyW: "gas", ArrowUp: "gas", KeyS: "brake", ArrowDown: "brake", KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", Space: "drift", ShiftLeft: "boost", ShiftRight: "boost", KeyH: "horn", KeyE: "enter", KeyB: "radio" };
+  addEventListener("keydown", (e) => { const k = keymap[e.code]; if (k) { if (k === "horn" && !K.horn) hornPress(); K[k] = true; e.preventDefault(); } if (e.code === "KeyR" && G.running) restart(); if ((e.code === "KeyP" || e.code === "Escape") && G.running) { togglePause(); e.preventDefault(); } if (e.code === "KeyM") toggleMute(); if (e.code === "KeyB") cycleRadio(); if (e.code === "KeyX" && RACE.active) abandonRace(); initAudio(); });
   addEventListener("keyup", (e) => { const k = keymap[e.code]; if (k) K[k] = false; });
   addEventListener("blur", () => { for (const k in K) K[k] = false; });
   document.querySelectorAll(".x-key").forEach((el) => {
@@ -1048,13 +1049,14 @@
     MOD.walk += Math.abs(P.v) * dt * 2.2;
   }
   function mountCurrent() { MOD.foot = false; buildBike(true); playerG.visible = false; P.v = 0; P.lean = 0; P.pitch = 0; P.y = 0; sfx("ding"); }
-  function dismount() { MOD.parkX = P.x; MOD.parkZ = P.z; MOD.parkH = P.h; MOD.foot = true; buildBike(false); const rx = Math.cos(P.h), rz = -Math.sin(P.h); P.x += rx * 1.3; P.z += rz * 1.3; P.v = 0; P.lean = 0; P.pitch = 0; P.y = 0; playerG.visible = true; saveGame(); sfx("bump", 4); }
+  function dismount() { MOD.parkX = P.x; MOD.parkZ = P.z; MOD.parkH = P.h; if (MOD.vtype) { const t = MOD.vt; t.mesh.visible = true; t.x = P.x; t.z = P.z; t.mesh.position.set(P.x, 0, P.z); t.mesh.rotation.y = P.h; MOD.vtype = null; MOD.vt = null; } MOD.foot = true; buildBike(false); const rx = Math.cos(P.h), rz = -Math.sin(P.h); P.x += rx * 1.3; P.z += rz * 1.3; P.v = 0; P.lean = 0; P.pitch = 0; P.y = 0; playerG.visible = true; saveGame(); sfx("bump", 4); }
   function switchBike(b, atStand) { BK = b; if (atStand) { P.x = atStand.x; P.z = atStand.z; P.h = atStand.h; } MOD.foot = false; buildBike(true); playerG.visible = false; P.v = 0; saveGame(); }
   function doEnter() {
     if (!G.running || G.paused) return;
     if (!MOD.foot) { if (Math.abs(P.v) < 4) dismount(); else toast("Slow down to hop off", "Stop the bike first"); return; }
     const a = MOD.act; if (!a) return;
     if (a.type === "bike") { mountCurrent(); return; }
+    if (a.type === "veh") { stealVehicle(a.t); return; }
     const b = BIKES.find((x) => x.id === a.s.id);
     if (OWNED.has(b.id)) switchBike(b, a.s);
     else if (G.money >= PRICE[b.id]) { G.money -= PRICE[b.id]; OWNED.add(b.id); saveGame(); switchBike(b, a.s); toast("Bought " + b.name, "−₹" + PRICE[b.id].toLocaleString("en-IN") + " · wallet ₹" + G.money.toLocaleString("en-IN")); sfx("cash"); }
@@ -1065,11 +1067,13 @@
     if (!G.running || G.paused || !MOD.foot) { el.hidden = true; MOD.act = null; return; }
     let near = null;
     if (Math.hypot(MOD.parkX - P.x, MOD.parkZ - P.z) < 3.6) near = { type: "bike" };
-    else { let bd = 4.2; for (const s of GAR) { const d = Math.hypot(s.x - P.x, s.z - P.z); if (d < bd) { bd = d; near = { type: "stand", s }; } } }
+    else { let bd = 4.2; for (const s of GAR) { const d = Math.hypot(s.x - P.x, s.z - P.z); if (d < bd) { bd = d; near = { type: "stand", s }; } }
+      if (!near) { bd = 4.6; for (const t of TRAFFIC) { const d = Math.hypot(t.x - P.x, t.z - P.z); if (d < bd && t.mesh.visible) { bd = d; near = { type: "veh", t }; } } } }
     MOD.act = near;
     if (!near) { el.hidden = true; return; }
     el.hidden = false;
     if (near.type === "bike") el.textContent = "RIDE";
+    else if (near.type === "veh") el.textContent = "DRIVE " + VEHSTATS[near.t.type].name.toUpperCase();
     else { const b = BIKES.find((x) => x.id === near.s.id); el.textContent = OWNED.has(b.id) ? "RIDE " + b.name.split(" ")[0] : (G.money >= PRICE[b.id] ? "BUY ₹" + PRICE[b.id].toLocaleString("en-IN") : "₹" + PRICE[b.id].toLocaleString("en-IN")); }
   }
   const GP = {};
@@ -1096,9 +1100,9 @@
     const boostOn = K.boost && P.boost > 0.02 && P.v > 2 && !K.brake;
     if (boostOn && !P.boosting && P.v < BK.top * 0.75) P.wheelie = 0.75;
     P.boosting = boostOn; P.boost = clamp(P.boost + (boostOn ? -0.32 : 0.07) * dt, 0, 1);
-    const top = BK.top * topF * (boostOn ? 1.28 : 1), v0 = P.v;
+    const top = BK.top * topF * (boostOn ? 1.28 : 1) * (P.hp <= 0 ? 0 : P.hp < 30 ? 0.8 : 1), v0 = P.v;
     P.drift = K.drift && Math.abs(P.steer) > 0.25 && P.v > 7;
-    if (K.gas && P.v >= -0.5) { const a = BK.acc * (boostOn ? 1.7 : 1) * Math.max(0.08, 1 - Math.pow(Math.max(0, P.v) / top, 2)); P.v += a * dt; }
+    if (K.gas && P.v >= -0.5 && P.hp > 0) { const a = BK.acc * (boostOn ? 1.7 : 1) * Math.max(0.08, 1 - Math.pow(Math.max(0, P.v) / Math.max(top, 1), 2)); P.v += a * dt; }
     if (K.brake) { if (P.v > 0.3) P.v -= BK.brake * dt; else P.v = Math.max(-3.5, P.v - 3 * dt); }
     if (K.drift) P.v -= (P.drift ? 2.5 : BK.brake * 1.15) * dt * Math.sign(P.v) * (Math.abs(P.v) > 0.2 ? 1 : 0);
     if (!K.gas && !K.brake) P.v -= Math.sign(P.v) * Math.min(Math.abs(P.v), (BK.coast + drag) * dt);
@@ -1123,6 +1127,7 @@
     }
     // traffic collisions
     for (const t of TRAFFIC) {
+      if (t.stolen) continue;
       if (Math.abs(t.x - P.x) > 12 || Math.abs(t.z - P.z) > 12) continue;
       const bd = boxDist(t.box, P.x, P.z);
       if (bd.d < 0.55) {
@@ -1131,14 +1136,15 @@
         if (vn < 0) { vx -= 1.5 * vn * bd.nx; vz -= 1.5 * vn * bd.nz; vx += t.vx; vz += t.vz; P.v = (vx * fx + vz * fz) * 0.7; P.u = (vx * rx + vz * rz) * 0.6; t.v *= 0.5; if (P.hitCool <= 0 && -vn > 1.5) { crash(Math.max(7, -vn)); P.hitCool = 0.5; t.armed = false; } }
       }
     }
-    for (const p of PEDS) { const m = p.mesh.position; if (Math.abs(m.x - P.x) < 1 && Math.abs(m.z - P.z) < 1 && P.v > 2) { p.dodge = 2.5; P.v *= 0.6; if (P.hitCool <= 0) { crash(8); P.hitCool = 0.6; } } }
+    for (const p of PEDS) { const m = p.mesh.position; if (Math.abs(m.x - P.x) < 1 && Math.abs(m.z - P.z) < 1 && P.v > 2) { p.dodge = 2.5; P.v *= 0.6; if (P.hitCool <= 0) { crash(8); P.hitCool = 0.6; addWanted(1); } } }
     P.x = clamp(P.x, -2150, 2150); P.z = clamp(P.z, -2100, 1600);
     P.hitCool -= dt;
     // speed breakers & suspension
     P.bkCool -= dt;
     const L = bkGrid.get(gk(Math.floor(P.x / SG), Math.floor(P.z / SG)));
-    if (L && P.bkCool <= 0) for (const b of L) { const lx = P.x - b.x, lz = P.z - b.z, al = lx * b.dx + lz * b.dz, lat = Math.abs(lx * b.dz - lz * b.dx); if (Math.abs(al) < 0.7 && lat < b.hw + 0.5) { const s = Math.abs(P.v); P.yv += 1.2 + s * 0.16; P.pitch -= 0.05 + s * 0.004; P.v *= s > 12 ? 0.9 : 0.97; P.bkCool = 0.5; if (s > 12) P.shake = Math.max(P.shake, 0.35); sfx("bump", s); } }
-    P.yv += (-140 * P.y - 11 * P.yv) * dt; P.y += P.yv * dt; if (P.y < -0.08) { P.y = -0.08; P.yv = Math.abs(P.yv) * 0.3; }
+    if (!P.air && L && P.bkCool <= 0) for (const b of L) { const lx = P.x - b.x, lz = P.z - b.z, al = lx * b.dx + lz * b.dz, lat = Math.abs(lx * b.dz - lz * b.dx); if (Math.abs(al) < 0.7 && lat < b.hw + 0.5) { const s = Math.abs(P.v); P.yv += 1.2 + s * 0.16; P.pitch -= 0.05 + s * 0.004; P.v *= s > 12 ? 0.9 : 0.97; P.bkCool = 0.5; if (s > 12) P.shake = Math.max(P.shake, 0.35); sfx("bump", s); } }
+    if (P.air) { P.yv -= 24 * dt; if (P.y <= 0 && P.yv < 0) { P.air = false; landStunt(); } } else P.yv += (-140 * P.y - 11 * P.yv) * dt;
+    P.y += P.yv * dt; if (P.y < -0.08) { P.y = -0.08; P.yv = Math.abs(P.yv) * 0.3; }
     if (P.surface === "field") P.yv += (Math.random() - 0.5) * sv * 0.25;
     // lean & pitch
     const leanT = P.steer * BK.lean * clamp(sv / 11, 0, 1) * (P.drift ? 1.15 : 1);
@@ -1176,6 +1182,7 @@
   }
   function stepTraffic(dt) {
     for (const t of TRAFFIC) {
+      if (t.stolen) continue;
       if (!t.road || Math.hypot(t.x - P.x, t.z - P.z) > 650) { placeVehicle(t, G.running); }
       let want = t.base * (t.road.t === "res" ? 0.75 : t.road.t === "tru" ? 1.35 : 1);
       const fx = Math.sin(t.hd || 0), fz = Math.cos(t.hd || 0);
@@ -1226,7 +1233,7 @@
     if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) { G.comboN = 0; G.combo = 1; $("x-combo").classList.remove("x-on"); } }
     if (G.combo < 2) $("x-combo").classList.remove("x-on");
     if (G.jobState === "drop") { G.time -= dt; if (G.time <= 0) { toast("Too late!", "Order cancelled · new pickup"); sfx("fail"); G.comboN = 0; G.combo = 1; newJob(); } }
-    if (TARGET && Math.hypot(TARGET.x - P.x, TARGET.z - P.z) < 7.5) { if (G.jobState === "pickup") startDrop(); else finishDrop(); }
+    if (!RACE.active && TARGET && Math.hypot(TARGET.x - P.x, TARGET.z - P.z) < 7.5) { if (G.jobState === "pickup") startDrop(); else finishDrop(); }
     if (G.toastT > 0) { G.toastT -= dt; if (G.toastT <= 0) $("x-toast").classList.remove("x-on"); }
   }
   function toast(a, b) { const el = $("x-toast"); el.textContent = a; const sm = document.createElement("small"); sm.textContent = b || ""; el.appendChild(sm); el.classList.add("x-on"); G.toastT = 2.6; }
@@ -1264,6 +1271,13 @@
     AU.h2 = ctx.createOscillator(); AU.h2.type = "square"; AU.h2.frequency.value = 523;
     const hf = ctx.createBiquadFilter(); hf.type = "lowpass"; hf.frequency.value = 2200;
     AU.hornG = ctx.createGain(); AU.hornG.gain.value = 0; AU.h1.connect(hf); AU.h2.connect(hf); hf.connect(AU.hornG); AU.hornG.connect(AU.master); AU.h1.start(); AU.h2.start();
+    // police siren (wail)
+    AU.sir = ctx.createOscillator(); AU.sir.type = "sawtooth"; AU.sir.frequency.value = 640;
+    AU.sirL = ctx.createOscillator(); AU.sirL.type = "sine"; AU.sirL.frequency.value = 0.55;
+    AU.sirLG = ctx.createGain(); AU.sirLG.gain.value = 260; AU.sirL.connect(AU.sirLG); AU.sirLG.connect(AU.sir.frequency);
+    AU.sirF = ctx.createBiquadFilter(); AU.sirF.type = "bandpass"; AU.sirF.frequency.value = 900; AU.sirF.Q.value = 2;
+    AU.sirG = ctx.createGain(); AU.sirG.gain.value = 0;
+    AU.sir.connect(AU.sirF); AU.sirF.connect(AU.sirG); AU.sirG.connect(AU.master); AU.sir.start(); AU.sirL.start();
   }
   function tone(f0, f1, dur, type, vol) {
     const c = AU.ctx; if (!c) return; const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
@@ -1287,11 +1301,229 @@
     AU.eng.frequency.setTargetAtTime(fire * (BK.id === "r350" ? 2 : 3), t, 0.05);
     AU.sub.frequency.setTargetAtTime(fire, t, 0.05);
     AU.lp.frequency.setTargetAtTime(BK.cut * (0.7 + P.rpm * 1.2), t, 0.08);
-    AU.engG.gain.setTargetAtTime(on ? 0.22 + P.rpm * 0.25 : 0, t, 0.1);
+    AU.engG.gain.setTargetAtTime(on ? (0.22 + P.rpm * 0.25) * (P.hp <= 0 ? 0.25 : P.hp < 30 ? 0.7 : 1) : 0, t, 0.1);
     const sp = clamp(Math.abs(P.v) / 34, 0, 1);
     AU.windG.gain.setTargetAtTime(on ? sp * sp * 0.35 : 0, t, 0.2); AU.windF.frequency.setTargetAtTime(400 + sp * 1400, t, 0.2);
     AU.skidG.gain.setTargetAtTime(on && (P.drift || Math.abs(P.u) > 2.2) ? 0.16 : 0, t, 0.05);
     AU.hornG.gain.setTargetAtTime(on && K.horn ? 0.12 : 0, t, 0.02);
+    if (AU.sirG && G.wanted === 0) AU.sirG.gain.setTargetAtTime(0, t, 0.2);
+    schedRadio();
+  }
+
+  // ================= PHASE 2: wanted, police, theft, damage, radio, race, stunts =================
+  const P2CSS = document.createElement("style");
+  P2CSS.textContent = "#p2hud{position:fixed;inset:0;pointer-events:none;z-index:6;font-family:Geist,sans-serif}#p2-wanted{position:fixed;top:64px;left:50%;transform:translateX(-50%);font-size:26px;letter-spacing:6px;color:#ffd24a;text-shadow:0 2px 6px rgba(0,0,0,.7);display:none}#p2-wanted b{font-weight:400}#p2-wanted span{opacity:.18}#p2-evade{position:fixed;top:100px;left:50%;transform:translateX(-50%);width:180px;height:5px;border-radius:3px;background:rgba(255,255,255,.18);display:none}#p2-evade i{display:block;height:100%;border-radius:3px;background:#ff5a3a;width:0%}#p2-dmg{position:fixed;bottom:118px;left:50%;transform:translateX(-50%);width:190px;height:7px;border-radius:4px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.25);overflow:hidden}#p2-dmg i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#6fd38a,#ffd24a 60%,#ff5a3a)}#p2-dmg.low i{background:#ff5a3a}#p2-radio{position:fixed;bottom:136px;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:999px;background:rgba(12,14,18,.55);border:1px solid rgba(255,255,255,.16);color:#e8e2d2;font-size:12px;letter-spacing:1px;display:none}#p2-radio b{color:#ffb238;font-weight:600}";
+  document.head.appendChild(P2CSS);
+  const p2hud = document.createElement("div"); p2hud.id = "p2hud";
+  p2hud.innerHTML = '<div id="p2-wanted"></div><div id="p2-evade"><i></i></div><div id="p2-dmg"><i></i></div><div id="p2-radio"></div>';
+  document.body.appendChild(p2hud);
+  const WEL = { stars: $("p2-wanted"), ev: $("p2-evade"), dmg: $("p2-dmg"), radio: $("p2-radio") };
+
+  // profiles for drivable stolen traffic (mapped onto the bike physics)
+  const VEHSTATS = {
+    car: { id: "car", name: "Car", top: 26, acc: 9.5, turn: 1.9, lean: 0.02, grip: 12, coast: 1.2, brake: 14, keep: 0.55, wheel: 0.3, idle: 9, maxF: 40, cut: 800, mult: 3 },
+    erick: { id: "erick", name: "E-rickshaw", top: 11, acc: 5, turn: 2.6, lean: 0.02, grip: 10, coast: 2.2, brake: 10, keep: 0.5, wheel: 0.26, idle: 7, maxF: 26, cut: 500, mult: 2 },
+    auto: { id: "auto", name: "Auto", top: 14, acc: 6.5, turn: 2.3, lean: 0.02, grip: 10, coast: 1.8, brake: 11, keep: 0.5, wheel: 0.25, idle: 9, maxF: 30, cut: 620, mult: 2 },
+    tractor: { id: "tractor", name: "Tractor", top: 8, acc: 3.5, turn: 1.5, lean: 0.02, grip: 11, coast: 2.6, brake: 9, keep: 0.6, wheel: 0.45, idle: 5, maxF: 18, cut: 300, mult: 2 },
+    bus: { id: "bus", name: "Bus", top: 10, acc: 3, turn: 1.1, lean: 0.01, grip: 13, coast: 2.4, brake: 8, keep: 0.7, wheel: 0.5, idle: 6, maxF: 20, cut: 340, mult: 2 },
+  };
+  P.hp = 100; G.wanted = 0; G.evadeT = 0; G.bustT = 0;
+  const RACE = { active: false, cps: [], i: 0, t: 0, saved: "pickup", cool: 0 };
+  const RADIO = { st: 0, step: 0, next: 0 };
+  const RADIO_ST = [{ name: "OFF" }, { name: "DHOL DRIVE", bpm: 96 }, { name: "NEON GHAT", bpm: 100 }, { name: "RAGA CABIN", bpm: 58 }];
+  function cycleRadio() { RADIO.st = (RADIO.st + 1) % RADIO_ST.length; RADIO.step = 0; RADIO.next = 0; }
+  function addWanted(n) { const was = G.wanted; G.wanted = Math.min(5, G.wanted + n); G.evadeT = 0; if (was === 0 && G.wanted > 0) toast("WANTED", "Police are after you"); }
+  function damage(a) { P.hp = Math.max(0, P.hp - a); if (P.hp <= 0) toast("ENGINE DEAD", "Walk to a garage stand and press E to repair"); }
+  function resetPhase2() { G.wanted = 0; G.evadeT = 0; G.bustT = 0; P.hp = 100; MOD.vtype = null; MOD.vt = null; for (const pl of POLICE) pl.active = false; RACE.active = false; RACE.cps = []; RACE.i = 0; RACE.cool = 0; }
+
+  // ---------- radio (procedural stations) ----------
+  function schedRadio() {
+    if (!AU.ctx || RADIO.st === 0) return;
+    const S = RADIO_ST[RADIO.st], c = AU.ctx, step = (60 / S.bpm) / 2;
+    if (!RADIO.next || RADIO.next < c.currentTime - 0.05) RADIO.next = c.currentTime + 0.1;
+    while (RADIO.next < c.currentTime + 0.35) {
+      const t0 = RADIO.next, s = RADIO.step;
+      if (RADIO.st === 1) {
+        if (s % 4 === 0) tone(150, 45, 0.22, "sine", 0.5);
+        if (s % 4 === 2) tone(210, 90, 0.12, "sine", 0.3);
+        if (s % 2 === 1) { const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); n.buffer = noiseBuf(c, 0.06); f.type = "highpass"; f.frequency.value = 5000; g.gain.setValueAtTime(0.1, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.05); n.connect(f); f.connect(g); g.connect(AU.master); n.start(t0); }
+        const scale = [0, 3, 5, 7, 10], b = 27.5 * Math.pow(2, scale[(s >> 2) % 5] / 12);
+        const o = c.createOscillator(), g2 = c.createGain(); o.type = "sawtooth"; o.frequency.setValueAtTime(b, t0); g2.gain.setValueAtTime(0.08, t0); g2.gain.setValueAtTime(0.08, t0 + step * 0.7); g2.gain.exponentialRampToValueAtTime(0.001, t0 + step * 0.95); o.connect(g2); g2.connect(AU.master); o.start(t0); o.stop(t0 + step);
+      } else if (RADIO.st === 2) {
+        if (s % 4 === 0) tone(140, 40, 0.25, "sine", 0.42);
+        if (s % 8 === 4) { const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); n.buffer = noiseBuf(c, 0.2); f.type = "highpass"; f.frequency.value = 7000; g.gain.setValueAtTime(0.08, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18); n.connect(f); f.connect(g); g.connect(AU.master); n.start(t0); }
+        const sc = [0, 3, 7, 10, 12, 10, 7, 3], f0 = 220 * Math.pow(2, sc[s % 8] / 12);
+        const o = c.createOscillator(), g4 = c.createGain(); o.type = "square"; o.frequency.setValueAtTime(f0, t0); g4.gain.setValueAtTime(0.045, t0); g4.gain.exponentialRampToValueAtTime(0.001, t0 + step * 0.9); o.connect(g4); g4.connect(AU.master); o.start(t0); o.stop(t0 + step);
+      } else {
+        if (s % 16 === 0) { [110, 164.8].forEach((ff, k) => { const o = c.createOscillator(), g = c.createGain(); o.type = "triangle"; o.frequency.value = ff * (k ? 1.003 : 1); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.05, t0 + 0.8); g.gain.linearRampToValueAtTime(0.0001, t0 + 3.8); o.connect(g); g.connect(AU.master); o.start(t0); o.stop(t0 + 4); }); }
+        if (s % 4 === 2) { const sc2 = [0, 1, 4, 5, 7, 8, 11], f0 = 440 * Math.pow(2, sc2[(s >> 2) % 7] / 12); const o = c.createOscillator(), g = c.createGain(); o.type = "sine"; o.frequency.setValueAtTime(f0, t0); g.gain.setValueAtTime(0.11, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5); o.connect(g); g.connect(AU.master); o.start(t0); o.stop(t0 + 0.55); }
+      }
+      RADIO.next += step; RADIO.step++;
+    }
+  }
+
+  // ---------- police ----------
+  const POLICE = [];
+  for (let i = 0; i < 4; i++) {
+    const d = vehParts("car"); const body = new THREE.Mesh(mergeParts(d.P), VMAT); body.castShadow = true;
+    const barR = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.3), new THREE.MeshBasicMaterial({ color: "#ff2a2a" }));
+    const barB = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.3), new THREE.MeshBasicMaterial({ color: "#2a6aff" }));
+    barR.position.set(-0.3, 1.95, -0.25); barB.position.set(0.3, 1.95, -0.25); body.add(barR); body.add(barB);
+    body.visible = false; scene.add(body);
+    POLICE.push({ mesh: body, barR, barB, active: false, x: 0, z: 0, h: 0, v: 0, box: { x: 0, z: 0, c: 1, s: 0, hx: 0.85, hz: 1.9 }, blink: 0 });
+  }
+  function placePolice(pl) {
+    for (let tries = 0; tries < 40; tries++) {
+      const r = TRAFFIC_ROADS[Math.floor(Math.random() * TRAFFIC_ROADS.length)], s = Math.random() * r.len; roadAt(r, s, VT);
+      const dp = Math.hypot(VT.x - P.x, VT.z - P.z); if (dp < 140 || dp > 320) continue;
+      pl.x = VT.x; pl.z = VT.z; pl.h = Math.atan2(VT.dx, VT.dz); pl.v = 8; pl.active = true; return;
+    }
+    pl.active = false;
+  }
+  function policeCount() { return Math.min(4, Math.max(0, G.wanted)); }
+  function stepWanted(dt) {
+    const want = policeCount(); let live = 0;
+    for (const pl of POLICE) {
+      if (live < want && !pl.active) placePolice(pl);
+      if (pl.active) live++;
+      if (pl.active && live > want) pl.active = false;
+      pl.mesh.visible = pl.active;
+      if (!pl.active) continue;
+      const dx = P.x - pl.x, dz = P.z - pl.z, dp = Math.hypot(dx, dz);
+      const th = Math.atan2(dx, dz); let d = th - pl.h; d = Math.atan2(Math.sin(d), Math.cos(d));
+      const top = 13 + G.wanted * 1.6;
+      pl.v += ((dp > 14 ? top : dp * 0.9) - pl.v) * Math.min(1, dt * 1.6);
+      pl.h += clamp(d, -1.7 * dt, 1.7 * dt);
+      const fx = Math.sin(pl.h), fz = Math.cos(pl.h);
+      let nx = pl.x + fx * pl.v * dt, nz = pl.z + fz * pl.v * dt;
+      const ps = collide(nx, nz, 1.1); if (ps.hit) { nx += ps.x; nz += ps.z; pl.v *= 0.85; }
+      pl.x = clamp(nx, -2150, 2150); pl.z = clamp(nz, -2100, 1600);
+      pl.mesh.position.set(pl.x, 0, pl.z); pl.mesh.rotation.y = pl.h;
+      pl.box.x = pl.x; pl.box.z = pl.z; pl.box.c = Math.cos(pl.h); pl.box.s = Math.sin(pl.h);
+      pl.blink += dt; const on = Math.floor(pl.blink * 6) % 2 === 0; pl.barR.visible = on; pl.barB.visible = !on;
+      const bd = boxDist(pl.box, P.x, P.z);
+      if (bd.d < 0.6 && !MOD.foot) { const pen = 0.6 - bd.d; P.x += bd.nx * pen; P.z += bd.nz * pen; if (P.hitCool <= 0) { crash(10); P.hitCool = 0.6; pl.v *= 0.5; } }
+      else if (bd.d < 1.2 && MOD.foot) { const pen = 1.2 - bd.d; P.x += bd.nx * pen; P.z += bd.nz * pen; }
+      if (bd.d < 6 && Math.abs(P.v) < (MOD.foot ? 2.2 : 3.2)) G.bustT += dt;
+      if (dp > 420) pl.active = false;
+    }
+    if (G.wanted > 0) {
+      let nearP = 1e9; for (const pl of POLICE) if (pl.active) nearP = Math.min(nearP, Math.hypot(pl.x - P.x, pl.z - P.z));
+      if (nearP > 85) { G.evadeT += dt; if (G.evadeT > 10) { G.evadeT = 0; G.wanted--; if (G.wanted === 0) { for (const pl of POLICE) pl.active = false; toast("EVADED", "Heat cleared"); } } }
+      else G.evadeT = 0;
+      if (G.bustT > 2.2) busted();
+    } else G.bustT = 0;
+    if (G.wanted === 0) for (const pl of POLICE) if (Math.hypot(pl.x - P.x, pl.z - P.z) > 500) pl.active = false;
+    if (AU.ctx && AU.sirG) {
+      let nearS = 1e9; for (const pl of POLICE) if (pl.active) nearS = Math.min(nearS, Math.hypot(pl.x - P.x, pl.z - P.z));
+      AU.sirG.gain.setTargetAtTime(nearS < 130 ? clamp(1 - nearS / 130, 0, 1) * 0.14 : 0, AU.ctx.currentTime, 0.15);
+    }
+  }
+  function busted() {
+    const fine = Math.min(G.money, 150 * Math.max(1, G.wanted));
+    G.money -= fine; saveGame();
+    toast("BUSTED", "Fine ₹" + fine.toLocaleString("en-IN") + " · released at the station");
+    sfx("fail"); G.wanted = 0; G.bustT = 0; G.evadeT = 0;
+    for (const pl of POLICE) pl.active = false;
+    MOD.vtype = null; MOD.vt = null;
+    const f = frontOf(ST, 6); P.x = f.x; P.z = f.z; P.v = 0; P.u = 0; P.hp = 100;
+    MOD.foot = true; MOD.parkX = f.x; MOD.parkZ = f.z; MOD.parkH = P.h; buildBike(false); playerG.visible = true;
+  }
+
+  // ---------- steal any traffic vehicle ----------
+  function buildVeh(type) {
+    while (bodyG.children.length) bodyG.remove(bodyG.children[0]);
+    const d = vehParts(type); const body = new THREE.Mesh(mergeParts(d.P), VMAT); body.castShadow = true; bodyG.add(body);
+    wheelF = null; wheelR = null; forkG = null;
+    pitchG.position.set(0, 0, 0); bodyG.position.set(0, 0, 0);
+  }
+  function stealVehicle(t) {
+    t.stolen = true; t.road = null; t.mesh.visible = false;
+    MOD.vtype = t.type; MOD.vt = t; MOD.foot = false;
+    P.hp = 100; P.v = 0; P.u = 0;
+    buildBike(false); playerG.visible = false;
+    toast("Jacked a " + VEHSTATS[t.type].name, "Press E to hop out · crashes bring cops");
+    sfx("ding");
+  }
+
+  // ---------- stunt ramps ----------
+  const RAMPS = [];
+  { const mk = (l, dist) => { const f = frontOf(l, dist), rp = nearestRoadPoint(f.x, f.z, ["tru", "sec", "ter", "res"]); const ang = rp && rp.s ? Math.atan2(rp.s.dx, rp.s.dz) : 0; RAMPS.push({ x: rp.x, z: rp.z, h: ang }); };
+    const stL = LMS.find((l) => l.kind === "station"), buL = LMS.find((l) => l.kind === "busstand"), fuL = LMS.find((l) => l.kind === "fuel");
+    if (stL) mk(stL, 40); if (buL) mk(buL, 30); if (fuL) mk(fuL, 30); }
+  { const rg = new THREE.BoxGeometry(7, 0.4, 9); const m = new THREE.MeshStandardMaterial({ color: "#b8863b", roughness: 0.8 });
+    for (const r of RAMPS) { const mesh = new THREE.Mesh(rg, m); mesh.position.set(r.x, 0, r.z); mesh.rotation.y = r.h; mesh.rotation.x = -0.32; mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); } }
+  function landStunt() { const pts = Math.round(P.airT * 120 + P.airSpd * 8); if (pts > 40) { G.score += pts; toast("STUNT +" + pts, "Air " + P.airT.toFixed(1) + "s"); sfx("cash"); } P.shake = Math.max(P.shake, 0.3); sfx("bump", 10); }
+  function stepRamps(dt) {
+    if (P.air) { P.airT += dt; return; }
+    if (!G.running || G.paused || MOD.foot) return;
+    for (const r of RAMPS) {
+      const dx = P.x - r.x, dz = P.z - r.z, d = Math.hypot(dx, dz);
+      if (d < 5.2 && Math.abs(P.v) > 9) { const align = Math.sin(P.h) * Math.sin(r.h) + Math.cos(P.h) * Math.cos(r.h); if (align > 0.6) { P.air = true; P.airT = 0; P.airSpd = Math.abs(P.v); P.yv = 4.5 + Math.abs(P.v) * 0.22; P.y = 0.3; sfx("whoosh"); break; } }
+    }
+  }
+
+  // ---------- street race ----------
+  const RACE_SEQ = ["busstand", "college", "hospital", "temple", "fuel", "market"];
+  const RACE_START = (() => { const f = frontOf(ST, 22), rp = nearestRoadPoint(f.x, f.z, ["tru", "sec", "ter", "res"]); const g = new THREE.Mesh(new THREE.RingGeometry(5.5, 7, 36), new THREE.MeshBasicMaterial({ color: "#7ee06a", transparent: true, opacity: 0.5, side: THREE.DoubleSide })); g.rotation.x = -Math.PI / 2; g.position.set(rp.x, 0.15, rp.z); scene.add(g); return { x: rp.x, z: rp.z }; })();
+  function raceCps() { const list = []; for (const k of RACE_SEQ) { const l = LMS.find((x) => x.kind === k); if (l) { const f = frontOf(l, 5); list.push({ name: l.name.replace(/ \(.*\)/, ""), x: f.x, z: f.z }); } } return list; }
+  function startRace() {
+    RACE.cps = raceCps(); if (RACE.cps.length < 4) return;
+    RACE.active = true; RACE.i = 0; RACE.t = 0; RACE.saved = G.jobState;
+    G.jobState = "race"; TARGET = RACE.cps[0]; setTarget(TARGET);
+    toast("STREET RACE", RACE.cps.length + " checkpoints · X bails out"); sfx("ding");
+  }
+  function stepRace(dt) {
+    if (!RACE.active) {
+      if (RACE.cool) RACE.cool = Math.max(0, RACE.cool - dt);
+      else if (G.running && !MOD.foot && Math.hypot(P.x - RACE_START.x, P.z - RACE_START.z) < 6.5) startRace();
+      return;
+    }
+    RACE.t += dt;
+    const cp = RACE.cps[RACE.i];
+    if (Math.hypot(P.x - cp.x, P.z - cp.z) < 9) {
+      RACE.i++; sfx("ding");
+      if (RACE.i >= RACE.cps.length) {
+        const t = RACE.t; let best = 0; try { best = parseFloat(localStorage.getItem("up17_race_best") || "0") || 0; } catch (_) {}
+        const pay = 150 + (t < 150 ? 300 : 0);
+        G.money += pay; G.score += 500; if (G.score > G.best) G.best = G.score; saveGame();
+        let msg = "₹" + pay.toLocaleString("en-IN") + " · " + t.toFixed(1) + "s";
+        if (!best || t < best) { try { localStorage.setItem("up17_race_best", String(t)); } catch (_) {} msg += " · NEW BEST"; } else msg += " · best " + best.toFixed(1) + "s";
+        toast("RACE DONE", msg); sfx("cash");
+        RACE.active = false; RACE.cool = 8;
+        G.jobState = RACE.saved; TARGET = G.jobState === "pickup" ? G.job.pick : (G.job.drop || G.job.pick); setTarget(TARGET);
+        if (G.jobState === "drop") { G.time += 20; }
+      } else setTarget(RACE.cps[RACE.i]);
+    }
+  }
+
+  function abandonRace() {
+    if (!RACE.active) return;
+    RACE.active = false; RACE.cool = 10;
+    G.jobState = RACE.saved; TARGET = G.jobState === "pickup" ? G.job.pick : (G.job.drop || G.job.pick); setTarget(TARGET);
+    toast("RACE BAILED", "Job back on"); sfx("fail");
+  }
+
+  // ---------- phase 2 HUD ----------
+  let dashT = 0;
+  function updateDash(dt) {
+    const on = G.running && !G.paused;
+    WEL.stars.style.display = on && G.wanted > 0 ? "block" : "none";
+    WEL.ev.style.display = on && G.wanted > 0 && G.evadeT > 0.2 ? "block" : "none";
+    WEL.dmg.style.display = on ? "block" : "none";
+    WEL.radio.style.display = on ? "block" : "none";
+    if (!on) return;
+    if (G.wanted > 0) { let s = ""; for (let i = 0; i < 5; i++) s += i < G.wanted ? "<b>★</b>" : "<span>★</span>"; WEL.stars.innerHTML = s; }
+    WEL.ev.querySelector("i").style.width = Math.round(clamp(G.evadeT / 10, 0, 1) * 100) + "%";
+    const hp = Math.round(P.hp); WEL.dmg.querySelector("i").style.width = hp + "%"; WEL.dmg.classList.toggle("low", hp < 35);
+    WEL.radio.innerHTML = RADIO.st === 0 ? "RADIO OFF · <b>B</b> to tune" : "RADIO <b>" + RADIO_ST[RADIO.st].name + "</b>";
+    if (RACE.active) {
+      $("x-jobk").textContent = "CHECKPOINT " + (RACE.i + 1) + "/" + RACE.cps.length;
+      $("x-jobt").textContent = "STREET RACE";
+      $("x-dist").textContent = Math.round(Math.hypot(TARGET.x - P.x, TARGET.z - P.z)) + " m";
+      $("x-dirDist").textContent = Math.round(Math.hypot(TARGET.x - P.x, TARGET.z - P.z)) + " m · CHECKPOINT";
+      const tm = $("x-timer"); tm.textContent = RACE.t.toFixed(1) + "s"; tm.classList.remove("x-low");
+    }
   }
 
   // ---------- bike picker / start / restart ----------
@@ -1312,13 +1544,13 @@
     if (!OWNED.has(BK.id)) { const pr = PRICE[BK.id] || 0; if (G.money < pr) { $("x-go").textContent = "Need ₹" + (pr - G.money).toLocaleString("en-IN") + " more"; return; } G.money -= pr; OWNED.add(BK.id); saveGame(); }
     initAudio(); $("x-start").hidden = true; $("x-start").style.display = "none"; $("x-hud").hidden = false;
     G.running = true; G.paused = false; $("x-pause").hidden = true; G.score = 0; G.combo = 1; G.comboN = 0; G.comboT = 0; G.delivered = 0;
-    $("x-go").textContent = "Start riding";
+    $("x-go").textContent = "Start riding"; resetPhase2();
     spawn(); TRAFFIC.forEach((t) => placeVehicle(t, false)); newJob();
     MOD.foot = true; MOD.parkX = P.x; MOD.parkZ = P.z; MOD.parkH = P.h; { const rx = Math.cos(P.h), rz = -Math.sin(P.h); P.x += rx * 1.4; P.z += rz * 1.4; } P.v = 0; buildBike(false); playerG.visible = true;
     toast(G.delTot ? "Welcome back" : "Walk to your bike and press E", "Pick up at " + G.job.pick.name);
     saveGame();
   }
-  function restart() { if (!G.running) return; G.score = 0; G.combo = 1; G.comboN = 0; G.paused = false; $("x-pause").hidden = true; spawn(); MOD.foot = true; MOD.parkX = P.x; MOD.parkZ = P.z; MOD.parkH = P.h; { const rx = Math.cos(P.h), rz = -Math.sin(P.h); P.x += rx * 1.4; P.z += rz * 1.4; } P.v = 0; buildBike(false); playerG.visible = true; newJob(); toast("Restart", "Pick up at " + G.job.pick.name); saveGame(); }
+  function restart() { if (!G.running) return; G.score = 0; G.combo = 1; G.comboN = 0; G.paused = false; $("x-pause").hidden = true; resetPhase2(); spawn(); MOD.foot = true; MOD.parkX = P.x; MOD.parkZ = P.z; MOD.parkH = P.h; { const rx = Math.cos(P.h), rz = -Math.sin(P.h); P.x += rx * 1.4; P.z += rz * 1.4; } P.v = 0; buildBike(false); playerG.visible = true; newJob(); toast("Restart", "Pick up at " + G.job.pick.name); saveGame(); }
   $("x-go").addEventListener("click", startGame);
   $("x-restart").addEventListener("click", restart);
   $("x-mute").addEventListener("click", () => { initAudio(); toggleMute(); });
@@ -1337,7 +1569,7 @@
     else { bikeRoot.position.set(P.x, P.y, P.z); bikeRoot.rotation.y = P.h; }
     leanG.rotation.z = P.lean; pitchG.rotation.x = P.pitch;
     if (wheelR) wheelR.rotation.x = P.spin; if (wheelF) wheelF.rotation.x = P.spin; if (forkG) forkG.rotation.y = P.steer * 0.35 * clamp(1 - Math.abs(P.v) / 30, 0.25, 1);
-    for (const t of TRAFFIC) { if (!t.road) continue; t.mesh.position.set(t.x, 0, t.z); t.mesh.rotation.y = t.hd || 0; }
+    for (const t of TRAFFIC) { if (t.stolen || !t.road) continue; t.mesh.position.set(t.x, 0, t.z); t.mesh.rotation.y = t.hd || 0; }
   }
   function stepCamera(dt, time) {
     const fx = Math.sin(P.h), fz = Math.cos(P.h), sp = Math.abs(P.v);
@@ -1452,7 +1684,8 @@
     }
     if (n >= 6) acc = 0;
     if (entEdge) doEnter();
-    syncBike(); stepCamera(dt, time); stepSky(); stepMarkers(dt, time); stepInteract(); if (G.running) stepHud(dt); stepAudio();
+    if (G.running && !G.paused) { stepWanted(DT); stepRamps(DT); stepRace(DT); }
+    syncBike(); stepCamera(dt, time); stepSky(); stepMarkers(dt, time); stepInteract(); if (G.running) stepHud(dt); updateDash(dt); stepAudio();
     renderer.render(scene, camera);
   }
   requestAnimationFrame(frame);
